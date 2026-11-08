@@ -3,8 +3,11 @@ precision highp float;
 
 uniform sampler2D uVideo;
 uniform vec2 uTexel;   // 1 / (half-resolution target size)
-uniform int uRadius;   // 2
-uniform vec3 uMidnight;
+uniform int uRadius;   // 1
+uniform vec2 uLumRange; // person luminance (lo, hi): robust 5th / 95th percentiles
+uniform float uGamma;  // < 1 lifts shadows
+uniform float uFloor;  // tone floor: normalized luminance is remapped into [uFloor, 1]
+uniform vec3 uIndigo;
 uniform vec3 uViolet;
 uniform vec3 uLavender;
 in vec2 vUv;
@@ -47,18 +50,22 @@ void main() {
   if (q2.w < best.w) best = q2;
   if (q3.w < best.w) best = q3;
 
-  // Gradient map strictly after Kuwahara: 4 hard posterized luminance bands.
+  // Brightness normalization (strictly after Kuwahara): stretch the person's
+  // luminance range to 0..1, lift with gamma, then raise into a tone floor so
+  // faces of every skin tone land in the mid / high bands.
   float l = dot(best.rgb, vec3(0.299, 0.587, 0.114));
-  // Stretch contrast so typical skin/room tones spread across all 4 bands.
-  float ls = clamp((l - 0.12) / 0.7, 0.0, 0.999);
-  float bandIdx = floor(ls * 4.0);
+  float span = max(uLumRange.y - uLumRange.x, 1e-3);
+  float ln = pow(clamp((l - uLumRange.x) / span, 0.0, 1.0), uGamma);
+  float lt = mix(uFloor, 1.0, ln);
 
-  // Flat bands: midnight -> violet -> (violet/lavender) -> lavender.
-  vec3 c = uMidnight;
+  // 5 flat, hard bands; the darkest band is a deep violet, never midnight.
+  float bandIdx = min(floor(lt * 5.0), 4.0);
+  vec3 c = mix(uIndigo, uViolet, 0.6);
   if (bandIdx > 0.5) c = uViolet;
-  if (bandIdx > 1.5) c = mix(uViolet, uLavender, 0.5);
-  if (bandIdx > 2.5) c = uLavender;
+  if (bandIdx > 1.5) c = mix(uViolet, uLavender, 0.33);
+  if (bandIdx > 2.5) c = mix(uViolet, uLavender, 0.66);
+  if (bandIdx > 3.5) c = uLavender;
 
-  // Alpha carries the band index (0..1) for the ink edge detector.
-  outColor = vec4(c, bandIdx / 3.0);
+  // Alpha carries the normalized luminance for the ink edge detector.
+  outColor = vec4(c, ln);
 }

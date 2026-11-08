@@ -1,9 +1,11 @@
 #version 300 es
 precision highp float;
 
-uniform sampler2D uStyled;   // flat duotone bands (rgb) + band index (a), half-res, NEAREST
+uniform sampler2D uStyled;   // flat tone bands (rgb) + normalized luminance (a), half-res, NEAREST
+uniform sampler2D uLum;      // same texture through a LINEAR sampler (smooth luminance for edges)
 uniform sampler2D uMask;     // R8 person mask, unmirrored, top-row-first
 uniform vec2 uTexel;         // 1 / output size
+uniform vec2 uInkEdge;       // Sobel magnitude smoothstep (start, full ink)
 uniform int uHasSegmenter;
 uniform vec3 uInk;           // midnight
 uniform vec3 uMint;          // ghost mint
@@ -16,25 +18,39 @@ float maskAt(vec2 uv) {
   return smoothstep(0.45, 0.55, m);
 }
 
-float bandAt(vec2 uv) {
-  return texture(uStyled, uv).a;
+float lumAt(vec2 uv) {
+  return texture(uLum, uv).a;
 }
 
-// Sobel on the posterized band index; hard 0/1 result.
-float inkEdge(vec2 uv) {
-  vec2 t = 1.0 / vec2(textureSize(uStyled, 0)); // one half-res texel (~2 output px)
-  float tl = bandAt(uv + vec2(-t.x,  t.y));
-  float tc = bandAt(uv + vec2( 0.0,  t.y));
-  float tr = bandAt(uv + vec2( t.x,  t.y));
-  float ml = bandAt(uv + vec2(-t.x,  0.0));
-  float mr = bandAt(uv + vec2( t.x,  0.0));
-  float bl = bandAt(uv + vec2(-t.x, -t.y));
-  float bc = bandAt(uv + vec2( 0.0, -t.y));
-  float br = bandAt(uv + vec2( t.x, -t.y));
+// 3x3 Sobel of normalized luminance with output-resolution texel offsets.
+vec2 sobel(vec2 uv) {
+  vec2 t = uTexel;
+  float tl = lumAt(uv + vec2(-t.x,  t.y));
+  float tc = lumAt(uv + vec2( 0.0,  t.y));
+  float tr = lumAt(uv + vec2( t.x,  t.y));
+  float ml = lumAt(uv + vec2(-t.x,  0.0));
+  float mr = lumAt(uv + vec2( t.x,  0.0));
+  float bl = lumAt(uv + vec2(-t.x, -t.y));
+  float bc = lumAt(uv + vec2( 0.0, -t.y));
+  float br = lumAt(uv + vec2( t.x, -t.y));
   float gx = (tr + 2.0 * mr + br) - (tl + 2.0 * ml + bl);
   float gy = (tl + 2.0 * tc + tr) - (bl + 2.0 * bc + br);
-  // Band steps are multiples of 1/3; a single-band step gives magnitude >= 1/3 * 2.
-  return step(0.5, length(vec2(gx, gy)));
+  return vec2(gx, gy);
+}
+
+// Thin ink lines on luminance edges only (never on dark fills): gradient
+// magnitude above threshold, thinned by non-max suppression along the
+// gradient direction so lines stay 1-2 output pixels wide.
+float inkEdge(vec2 uv) {
+  vec2 g = sobel(uv);
+  float mag = length(g);
+  float ink = smoothstep(uInkEdge.x, uInkEdge.y, mag);
+  if (ink <= 0.0) return 0.0;
+  vec2 d = (g / mag) * uTexel;
+  float magP = length(sobel(uv + d));
+  float magN = length(sobel(uv - d));
+  // Small tolerance keeps ties (bilinear plateaus) so lines do not break up.
+  return (mag + 1e-3 >= magP && mag + 1e-3 >= magN) ? ink : 0.0;
 }
 
 void main() {
