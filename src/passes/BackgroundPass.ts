@@ -9,8 +9,9 @@ import halftoneFrag from '../shaders/halftone.frag.glsl?raw';
 import type { FrameState, RenderPass } from './Pass.ts';
 
 /**
- * Monster_Mode background: opaque halftone image of the camera in indigo and
- * violet dots on midnight paper.
+ * Monster_Mode background: opaque halftone image of the camera. A dark
+ * posterized room (midnight to indigo/violet) sits under a 45-degree dot
+ * screen in indigo, violet and capped lavender, with an edge vignette.
  */
 export class BackgroundPass implements RenderPass {
   readonly name = 'background';
@@ -47,6 +48,7 @@ export class BackgroundPass implements RenderPass {
     this.halftone.setFloat('uPaper', PALETTE_VEC3.midnight);
     this.halftone.setFloat('uIndigo', PALETTE_VEC3.indigo);
     this.halftone.setFloat('uViolet', PALETTE_VEC3.violet);
+    this.halftone.setFloat('uLavender', PALETTE_VEC3.lavender);
     this.quad.draw();
 
     gl.disable(gl.BLEND);
