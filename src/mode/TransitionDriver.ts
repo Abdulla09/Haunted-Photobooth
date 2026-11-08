@@ -4,7 +4,7 @@ export interface Point {
 }
 
 export interface DriverCallbacks {
-  /** Called when the particle burst should begin. */
+  /** Called when wedge separation begins (Burst_Start). */
   onBurstStart(nowMs?: number): void;
   /** Called when the transition has finished. */
   onComplete(): void;

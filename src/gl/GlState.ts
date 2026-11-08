@@ -2,7 +2,7 @@ import type { Target } from './Targets.ts';
 
 export type BlendMode = 'off' | 'premultiplied' | 'additive';
 
-/** Baseline GL state management shared by raw passes and Three.js hand-offs. */
+/** Baseline GL state management shared by the render passes. */
 export const GlState = {
   /** Sets all global state to the documented baseline (no framebuffer change). */
   applyBaseline(gl: WebGL2RenderingContext): void {

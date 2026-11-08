@@ -93,10 +93,6 @@ export class App {
     this.maskTex = createMaskTexture(gl)
     this.pipeline.init(ctx)
     GlState.applyBaseline(gl)
-    this.mode.onBurst((burstStartMs) => {
-      if (burstStartMs !== null) this.pipeline.startParticles(this.center)
-      else this.pipeline.stopParticles()
-    })
     this.mode.onChange((next) => {
       // Fresh wedge layout for every transition.
       if (next === 'transitioning') this.pipeline.beginShatter((Math.random() * 0x7fffffff) | 0)
