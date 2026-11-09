@@ -20,6 +20,8 @@ export interface FrameState {
   textures: { video: WebGLTexture; mask: WebGLTexture };
   maskVersion: number;
   personCenter: { x: number; y: number };
+  /** Smoothed head pose (personCenter convention; see faceMath.HeadPose). valid = false when no face. */
+  head: { valid: boolean; x: number; y: number; size: number; roll: number; yaw: number; jaw: number };
   hasSegmenter: boolean;
   transition: { progress: TransitionSnapshot; origin: { x: number; y: number } } | null;
   targets: { monster: Target; normal: Target };

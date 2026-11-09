@@ -5,6 +5,8 @@ import { GlContext } from '../gl/GlContext'
 import { GlState } from '../gl/GlState'
 import { createTarget, disposeTarget, type Target } from '../gl/Targets'
 import { createMaskTexture, createVideoTexture, uploadMask, uploadVideoFrame } from '../gl/Textures'
+import type { FaceResult } from '../inference/FaceTracker'
+import { headPoseFromLandmarks, INVALID_HEAD, smoothHead, type HeadPose } from '../inference/faceMath'
 import type { HandResult } from '../inference/HandTracker'
 import { InferenceScheduler } from '../inference/InferenceScheduler'
 import type { MaskResult } from '../inference/Segmenter'
@@ -26,6 +28,9 @@ import { SteppedClock } from './SteppedClock'
 
 /** A hand sample older than this is treated as "no hand". */
 const HAND_STALE_MS = 500
+/** A face sample older than this is ignored; the last pose is held this long after the face is lost. */
+const FACE_STALE_MS = 400
+const FACE_HOLD_MS = 400
 
 function byId(id: string): HTMLElement {
   const el = document.getElementById(id)
@@ -46,6 +51,7 @@ export class App {
   private readonly clock = new SteppedClock()
   private readonly handSlot = new LatestSlot<HandResult>()
   private readonly maskSlot = new LatestSlot<MaskResult>()
+  private readonly faceSlot = new LatestSlot<FaceResult>()
   private readonly camera = new CameraService()
   private readonly pipeline = new Pipeline()
 
@@ -68,6 +74,11 @@ export class App {
   private hasMask = false
   private center = { x: 0.5, y: 0.5 }
   private gestureClass: GestureClass = 'other'
+  private head: HeadPose = { ...INVALID_HEAD }
+  private headTarget: HeadPose = { ...INVALID_HEAD }
+  private lastFaceVersion = 0
+  private lastHeadSeenMs = -Infinity
+  private lastFrameMs = 0
 
   private readonly onResize = (): void => this.layoutCss()
   private readonly onPageHide = (): void => this.dispose()
@@ -126,6 +137,7 @@ export class App {
         video: this.camera.video,
         handSlot: this.handSlot,
         maskSlot: this.maskSlot,
+        faceSlot: this.faceSlot,
       })
       // Never awaited by the render loop.
       void this.inference.start()
@@ -215,6 +227,8 @@ export class App {
       this.center = mask.value.center
     }
 
+    this.updateHead(nowMs, video.videoWidth / video.videoHeight)
+
     const tick = this.clock.update(nowMs)
     uploadVideoFrame(gl, this.videoTex, video)
 
@@ -236,6 +250,7 @@ export class App {
       textures: { video: this.videoTex, mask: this.maskTex },
       maskVersion: mask.version,
       personCenter: this.center,
+      head: this.head,
       hasSegmenter: (this.inference?.hasSegmenter ?? false) && this.hasMask,
       transition,
       targets,
@@ -254,7 +269,27 @@ export class App {
       mode: this.mode.state,
       handMs: this.inference?.stats.handMs ?? 0,
       segMs: this.inference?.stats.segMs ?? 0,
+      faceMs: this.inference?.stats.faceMs ?? 0,
+      head: this.head,
     })
+  }
+
+  /** Smooths the head pose toward the latest fresh face sample; holds it briefly when the face is lost. */
+  private updateHead(nowMs: number, aspect: number): void {
+    const dt = this.lastFrameMs ? Math.min(250, nowMs - this.lastFrameMs) : 0
+    this.lastFrameMs = nowMs
+    const face = this.faceSlot.read()
+    if (face.value && face.version !== this.lastFaceVersion) {
+      this.lastFaceVersion = face.version
+      this.headTarget = headPoseFromLandmarks(face.value.landmarks, face.value.jawOpen, aspect)
+    }
+    const fresh = face.value !== undefined && nowMs - face.value.timestampMs < FACE_STALE_MS
+    if (fresh && this.headTarget.valid) {
+      this.head = smoothHead(this.head, this.headTarget, dt)
+      this.lastHeadSeenMs = nowMs
+    } else if (this.head.valid && nowMs - this.lastHeadSeenMs > FACE_HOLD_MS) {
+      this.head = { ...INVALID_HEAD }
+    }
   }
 
   private handleContextLost(): void {

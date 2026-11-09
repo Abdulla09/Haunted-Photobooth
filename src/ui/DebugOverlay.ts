@@ -1,4 +1,5 @@
 import type { GestureClass } from '../gesture/classify';
+import type { HeadPose } from '../inference/faceMath';
 import type { HandResult } from '../inference/HandTracker';
 import type { MaskResult } from '../inference/Segmenter';
 import type { ModeState } from '../mode/ModeController';
@@ -23,6 +24,9 @@ export interface DebugFrame {
   mode: ModeState;
   handMs: number;
   segMs: number;
+  faceMs: number;
+  /** Smoothed head pose (normalized, mirrored x, y down). */
+  head: HeadPose;
 }
 
 /**
@@ -95,7 +99,8 @@ export class DebugOverlay {
       `Gesture ${f.gesture}\n` +
       `Mode ${f.mode}\n` +
       `Hand ${f.handMs.toFixed(1)} ms\n` +
-      `Seg ${f.segMs.toFixed(1)} ms`;
+      `Seg ${f.segMs.toFixed(1)} ms\n` +
+      `Face ${f.faceMs.toFixed(1)} ms`;
   }
 
   private syncCanvas(): void {
@@ -145,6 +150,32 @@ export class DebugOverlay {
         ctx.fill();
       }
     }
+
+    if (f.head.valid) this.drawHead(f.head, w, h);
+  }
+
+  /** Face centre dot, a size box rotated by roll, and the roll line (eye-line direction). */
+  private drawHead(head: HeadPose, w: number, h: number): void {
+    const { ctx } = this;
+    const cx = head.x * w;
+    const cy = head.y * h;
+    const side = head.size * h; // size is in frame-height units
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(-head.roll); // roll is CCW with y up; canvas rotates CW with y down
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = PALETTE_HEX.bone;
+    ctx.strokeRect(-side / 2, -side / 2, side, side);
+    ctx.strokeStyle = PALETTE_HEX.pumpkinOrange;
+    ctx.beginPath();
+    ctx.moveTo(-side * 0.6, 0);
+    ctx.lineTo(side * 0.6, 0);
+    ctx.stroke();
+    ctx.restore();
+    ctx.fillStyle = PALETTE_HEX.toxicGreen;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 4, 0, Math.PI * 2);
+    ctx.fill();
   }
 
   private drawMask(mask: MaskResult, version: number): void {

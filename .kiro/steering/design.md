@@ -1,7 +1,9 @@
-# Visual identity
-- Palette: midnight #0D0820, deep indigo #1E1450, violet #5B3FC4, lavender #B8A8FF, ghost mint #8CFFC1, mint shadow #2E8C6A
-- Style: purple duotone anime look, dark ink outlines, halftone texture, soft glowing mint ghost-fire, stepped animation (12-18 fps feel)
-- Motifs: ghosts only
-- No text anywhere in the scene. UI uses icons only.
-- The person must always be clearly readable: face and features visible
-- UI chrome is minimal and dark; the camera scene is the hero
+# Visual identity (Monster_Mode)
+- Reference: "Have a Nice Death" cartoon look. Monochrome grayscale only, no hue.
+- Palette: ink #0E0E10, charcoal #2B2B2F, slate #55565C, ash #8E8F94, mist #C9CACD, bone #ECECEA, light #FFFFFF (highlights and glow only)
+- Background: high-key misty version of the real room. Flat posterized grey shapes, atmospheric haze that lifts toward white with height, a soft sun bloom in an upper corner, soft diagonal light rays, one 4-point sparkle glint, slow dust motes, fine film grain.
+- Skull: replaces the person's face and stays locked to head position, size and tilt. Big rounded cranium wider than the jaw; bone-grey flat fill with one soft shade side and two soft white highlight blobs on the brow; huge black wraparound eye sockets that read as sunglasses, with sketchy light hatching and diagonal glint stripes; small inverted-heart nose hole; narrow tall upper jaw with vertical tooth lines; lower jaw opens with the real mouth.
+- Body: dark charcoal cloak-like cel shading in 2-3 flat dark tones with ink lines, backlit by a soft white rim glow.
+- Stepped animation (12-18 fps feel). Motifs: skulls and grim reaper only.
+- No text anywhere in the scene. UI uses icons only, minimal, dark grey and white.
+- Normal_Mode shows the plain mirrored camera feed.
