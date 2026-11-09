@@ -1,5 +1,6 @@
 import type { GlContext } from '../gl/GlContext.ts';
 import type { Target } from '../gl/Targets.ts';
+import type { BodyState, FaceState } from '../inference/poseMath.ts';
 
 export type Mode = 'normal' | 'transitioning' | 'monster';
 
@@ -22,6 +23,15 @@ export interface FrameState {
   personCenter: { x: number; y: number };
   /** Smoothed head pose (personCenter convention; see faceMath.HeadPose). valid = false when no face. */
   head: { valid: boolean; x: number; y: number; size: number; roll: number; yaw: number; jaw: number };
+  /**
+   * Smoothed face data (see inference/poseMath for the conventions): 478
+   * mirrored landmarks, the mirrored facial transformation matrix
+   * S * M * S (S = diag(-1, 1, 1, 1), column-major, cm) and blendshapes.
+   * Buffers are reused across frames; do not keep references past the frame.
+   */
+  face: FaceState;
+  /** Smoothed body joints, mirrored, y down; L / R = screen-left / screen-right. */
+  body: BodyState;
   hasSegmenter: boolean;
   transition: { progress: TransitionSnapshot; origin: { x: number; y: number } } | null;
   targets: { monster: Target; normal: Target };

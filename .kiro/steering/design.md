@@ -1,9 +1,10 @@
-# Visual identity (Monster_Mode)
-- Reference: "Have a Nice Death" cartoon look. Monochrome grayscale only, no hue.
-- Palette: ink #0E0E10, charcoal #2B2B2F, slate #55565C, ash #8E8F94, mist #C9CACD, bone #ECECEA, light #FFFFFF (highlights and glow only)
-- Background: high-key misty version of the real room. Flat posterized grey shapes, atmospheric haze that lifts toward white with height, a soft sun bloom in an upper corner, soft diagonal light rays, one 4-point sparkle glint, slow dust motes, fine film grain.
-- Skull: replaces the person's face and stays locked to head position, size and tilt. Big rounded cranium wider than the jaw; bone-grey flat fill with one soft shade side and two soft white highlight blobs on the brow; huge black wraparound eye sockets that read as sunglasses, with sketchy light hatching and diagonal glint stripes; small inverted-heart nose hole; narrow tall upper jaw with vertical tooth lines; lower jaw opens with the real mouth.
-- Body: dark charcoal cloak-like cel shading in 2-3 flat dark tones with ink lines, backlit by a soft white rim glow.
-- Stepped animation (12-18 fps feel). Motifs: skulls and grim reaper only.
-- No text anywhere in the scene. UI uses icons only, minimal, dark grey and white.
+# Visual identity (Monster_Mode): Spider-Noir, Into the Spider-Verse
+- Pure black and white, no hue. Low key: most of the frame is near black.
+- Palette: black #050505, ink #111111, coal #1E1E1E, graphite #3A3A3A, steel #6E6E6E, silver #A8A8A8, paper #E6E6E6, white #FFFFFF
+- One hard key light from the upper left with crisp shadow terminators, a thin cool rim light from behind, no fill.
+- Halftone: a fine 45-degree dot screen visible in the lit midtones (dark dots on light areas), coarser on large lit surfaces. Shadows go to solid black.
+- The person becomes Spider-Noir: black fabric mask over the whole head with two white angled almond goggle lenses with dark rims, a felt fedora, a black trench coat with a tall popped collar framing the head, black leather gloves.
+- Background: the real room, defocused and crushed to near black; light sources become soft glowing shapes; thin haze in the light; film grain; faint vertical scratches.
+- Animated on twos (12 fps) like the film. Comic-book feel, crisp, never mushy.
+- No text anywhere in the scene. UI uses icons only, minimal, black and white.
 - Normal_Mode shows the plain mirrored camera feed.

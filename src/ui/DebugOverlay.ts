@@ -1,6 +1,7 @@
 import type { GestureClass } from '../gesture/classify';
 import type { HeadPose } from '../inference/faceMath';
 import type { HandResult } from '../inference/HandTracker';
+import type { BodyState, FaceState, JointName } from '../inference/poseMath';
 import type { MaskResult } from '../inference/Segmenter';
 import type { ModeState } from '../mode/ModeController';
 import { PALETTE_HEX } from '../app/palette';
@@ -15,6 +16,22 @@ export const HAND_CONNECTIONS: ReadonlyArray<readonly [number, number]> = [
   [0, 17],
 ];
 
+/** Body skeleton over the tracked joints (screen-left / screen-right). */
+export const BODY_CONNECTIONS: ReadonlyArray<readonly [JointName, JointName]> = [
+  ['shoulderL', 'shoulderR'],
+  ['shoulderL', 'elbowL'],
+  ['elbowL', 'wristL'],
+  ['shoulderR', 'elbowR'],
+  ['elbowR', 'wristR'],
+  ['shoulderL', 'hipL'],
+  ['shoulderR', 'hipR'],
+  ['hipL', 'hipR'],
+];
+
+/** MediaPipe's face-geometry camera: vertical FOV 63 degrees, principal point at the centre. */
+const FACE_CAM_FOCAL = 1 / Math.tan(((63 * Math.PI) / 180) / 2);
+const AXIS_LEN_CM = 6;
+
 export interface DebugFrame {
   nowMs: number;
   hand: HandResult | undefined;
@@ -25,8 +42,13 @@ export interface DebugFrame {
   handMs: number;
   segMs: number;
   faceMs: number;
+  poseMs: number;
   /** Smoothed head pose (normalized, mirrored x, y down). */
   head: HeadPose;
+  /** Smoothed face state (mirrored matrix). */
+  face: FaceState;
+  /** Smoothed body joints (mirrored, y down). */
+  body: BodyState;
 }
 
 /**
@@ -100,7 +122,8 @@ export class DebugOverlay {
       `Mode ${f.mode}\n` +
       `Hand ${f.handMs.toFixed(1)} ms\n` +
       `Seg ${f.segMs.toFixed(1)} ms\n` +
-      `Face ${f.faceMs.toFixed(1)} ms`;
+      `Face ${f.faceMs.toFixed(1)} ms\n` +
+      `Pose ${f.poseMs.toFixed(1)} ms`;
   }
 
   private syncCanvas(): void {
@@ -152,6 +175,70 @@ export class DebugOverlay {
     }
 
     if (f.head.valid) this.drawHead(f.head, w, h);
+    if (f.body.valid) this.drawBody(f.body, w, h);
+    if (f.face.valid) this.drawFaceAxes(f.face.matrix, w, h);
+  }
+
+  /** Shoulders, elbows, wrists and hips; opacity follows visibility. */
+  private drawBody(body: BodyState, w: number, h: number): void {
+    const { ctx } = this;
+    ctx.save();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = PALETTE_HEX.bone;
+    for (const [a, b] of BODY_CONNECTIONS) {
+      const pa = body[a];
+      const pb = body[b];
+      ctx.globalAlpha = Math.max(0.15, Math.min(pa.vis, pb.vis));
+      ctx.beginPath();
+      ctx.moveTo(pa.x * w, pa.y * h);
+      ctx.lineTo(pb.x * w, pb.y * h);
+      ctx.stroke();
+    }
+    ctx.fillStyle = PALETTE_HEX.light;
+    for (const [a, b] of BODY_CONNECTIONS) {
+      for (const p of [body[a], body[b]]) {
+        ctx.globalAlpha = Math.max(0.15, p.vis);
+        ctx.beginPath();
+        ctx.arc(p.x * w, p.y * h, 5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  /** Projects the mirrored face matrix's origin and X / Y / Z axes with MediaPipe's camera. */
+  private drawFaceAxes(m: Float32Array, w: number, h: number): void {
+    const { ctx } = this;
+    const aspect = w / h;
+    const project = (x: number, y: number, z: number): [number, number] | null => {
+      const cx = m[0] * x + m[4] * y + m[8] * z + m[12];
+      const cy = m[1] * x + m[5] * y + m[9] * z + m[13];
+      const cz = m[2] * x + m[6] * y + m[10] * z + m[14];
+      if (cz > -1e-3) return null; // behind the camera
+      const nx = (cx / -cz) * (FACE_CAM_FOCAL / aspect);
+      const ny = (cy / -cz) * FACE_CAM_FOCAL;
+      return [(nx * 0.5 + 0.5) * w, (0.5 - ny * 0.5) * h];
+    };
+    const o = project(0, 0, 0);
+    if (!o) return;
+    const axes: Array<[number, number, number, string, number[]]> = [
+      [AXIS_LEN_CM, 0, 0, PALETTE_HEX.light, []],
+      [0, AXIS_LEN_CM, 0, PALETTE_HEX.mist, [6, 4]],
+      [0, 0, AXIS_LEN_CM, PALETTE_HEX.ash, [2, 4]],
+    ];
+    ctx.save();
+    ctx.lineWidth = 3;
+    for (const [x, y, z, color, dash] of axes) {
+      const p = project(x, y, z);
+      if (!p) continue;
+      ctx.strokeStyle = color;
+      ctx.setLineDash(dash);
+      ctx.beginPath();
+      ctx.moveTo(o[0], o[1]);
+      ctx.lineTo(p[0], p[1]);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   /** Face centre dot, a size box rotated by roll, and the roll line (eye-line direction). */
