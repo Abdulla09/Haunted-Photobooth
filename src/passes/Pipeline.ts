@@ -5,8 +5,6 @@ import { PersonPass } from './PersonPass.ts';
 import { SkullPass } from './SkullPass.ts';
 import { PresentPass } from './PresentPass.ts';
 import { BackgroundPass } from './BackgroundPass.ts';
-import { FlamesPass } from './FlamesPass.ts';
-import { MaskBlurPass } from './MaskBlurPass.ts';
 import { ShatterPass } from './ShatterPass.ts';
 import { generateWedges } from '../shatter/wedges.ts';
 
@@ -29,15 +27,9 @@ export class Pipeline {
   constructor() {
     // Normal: feed straight to the default framebuffer.
     const normalFeed = new FeedPass(() => null);
-    // Monster (Phase 1): feed into the monster target, then present it.
-    // Phase 3: BackgroundPass draws an opaque halftone base, so the solid
-    // #2A0845 base is no longer needed in the Monster list.
-    const maskBlur = new MaskBlurPass();
+    // Monster: opaque misty background, person, skull into the monster
+    // target, then present it.
     const background = new BackgroundPass((f) => f.targets.monster);
-    const flames = new FlamesPass(
-      (f) => f.targets.monster,
-      () => maskBlur.outputTexture,
-    );
     const monsterPerson = new PersonPass((f) => f.targets.monster);
     const skull = new SkullPass((f) => f.targets.monster);
     const present = new PresentPass();
@@ -48,9 +40,9 @@ export class Pipeline {
     this.shatter = shatter;
 
     this.normal = [normalFeed];
-    this.monster = [maskBlur, background, flames, monsterPerson, skull, present];
-    this.transitioning = [maskBlur, background, flames, monsterPerson, skull, transFeed, shatter];
-    this.all = [shatter, normalFeed, maskBlur, background, flames, monsterPerson, skull, present, transFeed];
+    this.monster = [background, monsterPerson, skull, present];
+    this.transitioning = [background, monsterPerson, skull, transFeed, shatter];
+    this.all = [shatter, normalFeed, background, monsterPerson, skull, present, transFeed];
   }
 
   init(ctx: GlContext): void {
