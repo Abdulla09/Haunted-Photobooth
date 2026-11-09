@@ -1,10 +1,9 @@
 import type { GlContext } from '../gl/GlContext.ts';
 import { FeedPass } from './FeedPass.ts';
+import { NoirBackgroundPass } from './NoirBackgroundPass.ts';
+import { NoirFigurePass } from './NoirFigurePass.ts';
 import type { FrameState, Mode, RenderPass } from './Pass.ts';
-import { PersonPass } from './PersonPass.ts';
-import { SkullPass } from './SkullPass.ts';
 import { PresentPass } from './PresentPass.ts';
-import { BackgroundPass } from './BackgroundPass.ts';
 import { ShatterPass } from './ShatterPass.ts';
 import { generateWedges } from '../shatter/wedges.ts';
 
@@ -27,11 +26,9 @@ export class Pipeline {
   constructor() {
     // Normal: feed straight to the default framebuffer.
     const normalFeed = new FeedPass(() => null);
-    // Monster: opaque misty background, person, skull into the monster
-    // target, then present it.
-    const background = new BackgroundPass((f) => f.targets.monster);
-    const monsterPerson = new PersonPass((f) => f.targets.monster);
-    const skull = new SkullPass((f) => f.targets.monster);
+    // Monster: opaque noir room, then the figure, into the monster target; present it.
+    const background = new NoirBackgroundPass((f) => f.targets.monster);
+    const figure = new NoirFigurePass((f) => f.targets.monster);
     const present = new PresentPass();
     // Transitioning: Monster passes (no present) render into targets.monster,
     // the feed renders into targets.normal, and the shatter pass composites both.
@@ -40,9 +37,9 @@ export class Pipeline {
     this.shatter = shatter;
 
     this.normal = [normalFeed];
-    this.monster = [background, monsterPerson, skull, present];
-    this.transitioning = [background, monsterPerson, skull, transFeed, shatter];
-    this.all = [shatter, normalFeed, background, monsterPerson, skull, present, transFeed];
+    this.monster = [background, figure, present];
+    this.transitioning = [background, figure, transFeed, shatter];
+    this.all = [shatter, normalFeed, background, figure, present, transFeed];
   }
 
   init(ctx: GlContext): void {
