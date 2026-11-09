@@ -87,9 +87,10 @@ describe('hoodFrameFromFace', () => {
     expect(f.faceH).toBeCloseTo(200, 3);
     expect(f.up[0]).toBeCloseTo(0, 6);
     expect(f.up[1]).toBeCloseTo(1, 6);
-    const m = (HOOD.expand + HOOD.feather) * 200;
+    const m = (HOOD.expand + HOOD.fill + HOOD.feather) * 200;
     expect(f.box[3]).toBeGreaterThanOrEqual(460 + HOOD.up * 200 + m);
-    expect(f.box[1]).toBeLessThanOrEqual(260 - m);
+    // The backfill's downward copy (toward the shoulders) is inside the box too.
+    expect(f.box[1]).toBeLessThanOrEqual(260 - HOOD.fillDown * 200 - m);
     expect(f.box[0]).toBeLessThanOrEqual(640 - 76 - m);
     expect(f.box[2]).toBeGreaterThanOrEqual(640 + 76 + m);
   });

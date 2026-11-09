@@ -29,18 +29,26 @@ export const FACE_OVAL_COUNT = FACE_OVAL.length;
 
 /** Hood region, in face heights (landmark 10 to 152). */
 export const HOOD = {
-  /** Outward expansion of the face oval. */
-  expand: 0.12,
+  /** Outward expansion of the face oval (cheek height and above). */
+  expand: 0.22,
   /** Expansion below the chin (the neck keeps the coat material). */
   expandChin: 0.03,
   /** Upward copy of the oval over the forehead / hair. */
   up: 0.35,
   /** Feather width into the coat. */
-  feather: 0.05,
+  feather: 0.04,
+  /**
+   * Black coat backfill around the hood (between the head and the collar
+   * wings, under the brim): the hood shape grown by this much, unioned with
+   * a copy of the expanded oval shifted down by fillDown. Only drawn where
+   * the person mask leaves camera background.
+   */
+  fill: 0.08,
+  fillDown: 0.3,
 } as const;
 
 /** Shading ellipsoid in canonical face space (cm; +Y up, +Z out of the face). */
-export const HOOD_ELLIPSOID = { center: [0, -0.5, -3] as const, radii: [8, 13.5, 8.5] as const };
+export const HOOD_ELLIPSOID = { center: [0, -0.5, -3] as const, radii: [9.5, 13.5, 8.5] as const };
 
 const FOREHEAD = 10;
 const CHIN = 152;
@@ -53,7 +61,7 @@ const EYE_R = [33, 133] as const;
 export interface HoodFrame {
   /** Face oval, GL px, FACE_OVAL_COUNT (x, y) pairs. */
   poly: Float32Array;
-  /** Bounding box of the full hood (expanded + upward copy + feather): min x, min y, max x, max y. */
+  /** Bounding box of the full hood and its backfill (expanded + upward / downward copies + fill + feather): min x, min y, max x, max y. */
   box: Float32Array;
   /** Face height (landmark 10 to 152), px. */
   faceH: number;
@@ -151,14 +159,15 @@ export function hoodFrameFromFace(lm: ArrayLike<number>, matrix: ArrayLike<numbe
   // Box: oval bounds, its upward copy, plus expansion and feather.
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   const ox = out.up[0] * HOOD.up * faceH, oy = out.up[1] * HOOD.up * faceH;
+  const dx = -out.up[0] * HOOD.fillDown * faceH, dy = -out.up[1] * HOOD.fillDown * faceH;
   for (let k = 0; k < FACE_OVAL_COUNT; k++) {
     const x = out.poly[k * 2], y = out.poly[k * 2 + 1];
-    x0 = Math.min(x0, x, x + ox);
-    x1 = Math.max(x1, x, x + ox);
-    y0 = Math.min(y0, y, y + oy);
-    y1 = Math.max(y1, y, y + oy);
+    x0 = Math.min(x0, x, x + ox, x + dx);
+    x1 = Math.max(x1, x, x + ox, x + dx);
+    y0 = Math.min(y0, y, y + oy, y + dy);
+    y1 = Math.max(y1, y, y + oy, y + dy);
   }
-  const m = (HOOD.expand + HOOD.feather) * faceH + 2;
+  const m = (HOOD.expand + HOOD.fill + HOOD.feather) * faceH + 2;
   out.box[0] = x0 - m;
   out.box[1] = y0 - m;
   out.box[2] = x1 + m;

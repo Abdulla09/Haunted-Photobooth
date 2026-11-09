@@ -23,11 +23,12 @@ out vec4 outColor;
 
 // --- Tunables ---
 const float WIDE_MIX = 0.35;          // share of the wide blur in the base image (bokeh softness)
-const vec2  CRUSH = vec2(0.05, 0.45); // luminance black -> coal
-const vec2  BRIGHT = vec2(0.45, 0.9); // luminance -> graphite / steel
-const float HT_STRENGTH = 0.3;        // halftone mix in the brightest midtones
-const float BLOOM_THRESHOLD = 0.85;   // wide-blur luminance where lights start to glow
-const float BLOOM_KNEE = 0.12;        // half-width of the soft threshold
+const vec2  CRUSH = vec2(0.08, 0.6);  // luminance black -> coal
+const vec2  BRIGHT = vec2(0.55, 0.98); // luminance -> graphite / steel (lit walls top out near graphite)
+const float BRIGHT_MAX = 0.8;          // share of the bright tone reached at full brightness
+const float HT_STRENGTH = 0.25;       // halftone mix in the brightest midtones
+const float BLOOM_THRESHOLD = 0.92;   // wide-blur luminance where lights start to glow (real lamps only)
+const float BLOOM_KNEE = 0.06;        // half-width of the soft threshold
 const float BLOOM_GAIN = 0.6;
 const float HAZE_MAX = 0.06;          // max added light
 const float HAZE_FOG = 0.25;          // fog share away from the lights
@@ -66,7 +67,7 @@ void main() {
   // a. Crush: most of the room black..coal, bright regions up to graphite / steel.
   float bright = smoothstep(BRIGHT.x, BRIGHT.y, lb);
   vec3 col = mix(uBlack, uCoal, smoothstep(CRUSH.x, CRUSH.y, lb));
-  col = mix(col, mix(uGraphite, uSteel, bright), bright);
+  col = mix(col, mix(uGraphite, uSteel, bright * bright), bright * BRIGHT_MAX);
 
   // b. Light halftone in the brightest midtones only (not in light cores).
   float htAmt = HT_STRENGTH * smoothstep(0.1, 0.5, bright) * (1.0 - smoothstep(0.85, 1.0, lb));

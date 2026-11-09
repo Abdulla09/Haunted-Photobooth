@@ -38,12 +38,12 @@ export const COLLAR = {
   openDeg: 60,
   /** Profile length at the back and at the front points. */
   heightBack: 24,
-  heightFront: 18,
+  heightFront: 20,
   /** The back height holds out to this fraction of the half arc. */
   holdBack: 0.1,
   /** Outward angle of the profile at the top edge: at the back and on the sides / front points (vertical at the base). */
   flareBackDeg: 25,
-  flareSideDeg: 62,
+  flareSideDeg: 68,
   /** The side flare is reached between these fractions of the half arc. */
   flareFrom: 0.15,
   flareTo: 0.85,
@@ -54,7 +54,7 @@ export const COLLAR = {
   thickness: 0.6,
   /** Wing tip: starts at this fraction of the half arc; extra outward reach of the top corner (cm). */
   tipStart: 0.7,
-  tipOut: 4,
+  tipOut: 3.2,
 } as const;
 
 export const MAT_COAT = 0;

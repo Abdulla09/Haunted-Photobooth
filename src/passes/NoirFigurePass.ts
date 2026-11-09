@@ -264,6 +264,7 @@ export class NoirFigurePass implements RenderPass {
       p.setFloat('uHoodBox', [hf.box[0], hf.box[1], hf.box[2], hf.box[3]]);
       p.setFloat('uHoodShape', [hf.faceH, hf.up[0], hf.up[1]]);
       p.setFloat('uHoodParams', [HOOD.expand, HOOD.expandChin, HOOD.up, HOOD.feather]);
+      p.setFloat('uHoodFill', [HOOD.fill, HOOD.fillDown]);
       p.setFloat('uHoodCenter', [hf.center[0], hf.center[1]]);
       p.setFloat('uHoodRadii', [hf.radii[0], hf.radii[1], hf.radii[2]]);
       gl.uniformMatrix3fv(p.loc('uHoodRot'), false, hf.rot);
