@@ -68,8 +68,9 @@ function normalize3(v: [number, number, number]): [number, number, number] {
  * Spider-Noir figure in coat material, premultiplied over the background
  * inside the person mask (full frame without a segmenter, no rim). With a
  * tracked face, the head becomes the black fabric mask hood (hoodMath: face
- * oval polygon, projected shading ellipsoid, web frame): no camera detail
- * there, so no facial features show through.
+ * oval polygon, projected shading ellipsoid): no camera detail there; the
+ * face itself is covered by NoirMaskPass's mesh, with a dark turtleneck
+ * under the chin.
  *
  * Quarter-res prep: mirrored luminance (sharp + blurred, for the detail
  * high-pass) and the person mask blurred twice (pseudo-normal). The person
@@ -270,8 +271,6 @@ export class NoirFigurePass implements RenderPass {
       p.setFloat('uHoodCenter', [hf.center[0], hf.center[1]]);
       p.setFloat('uHoodRadii', [hf.radii[0], hf.radii[1], hf.radii[2]]);
       gl.uniformMatrix3fv(p.loc('uHoodRot'), false, hf.rot);
-      p.setFloat('uWeb', [hf.webOrigin[0], hf.webOrigin[1], hf.webAxis[0], hf.webAxis[1]]);
-      p.setFloat('uWebScale', [hf.webUnit, hf.webXScale]);
     }
     // Glove regions from the fresh hand landmarks (none = coat everywhere).
     const g = this.glove;

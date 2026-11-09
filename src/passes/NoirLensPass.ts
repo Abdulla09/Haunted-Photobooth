@@ -14,9 +14,10 @@ import type { FrameState, RenderPass } from './Pass.ts';
 
 /**
  * Spider-Noir round goggles tracked to the eyes, drawn premultiplied over
- * the figure (both lenses in one fullscreen draw). Lens frames come from
- * lensMath (raised corner midpoint, radius from the corner distance with a
- * kept bridge gap, eye-line roll, yaw foreshortening, squint), smoothed per
+ * the mask (cups, bridge, straps and both lenses in one fullscreen draw).
+ * Lens frames come from lensMath (raised, inset corner midpoint, radius
+ * from the corner distance with a kept bridge gap, eye-line roll, yaw
+ * foreshortening, squint, strap ends at the face-oval sides), smoothed per
  * rendered frame.
  */
 export class NoirLensPass implements RenderPass {
@@ -71,13 +72,14 @@ export class NoirLensPass implements RenderPass {
     p.setFloat('uLensA[1]', [l1.cx, l1.cy, l1.ax, l1.ay]);
     p.setFloat('uLensB[1]', [l1.ux, l1.uy, l1.radius, l1.foreshorten]);
     p.setFloat('uLensH[1]', l1.heightScale);
+    p.setFloat('uStrap[0]', [l0.sx, l0.sy]);
+    p.setFloat('uStrap[1]', [l1.sx, l1.sy]);
     p.setFloat('uLensAspect', LENS_ASPECT);
     p.setFloat('uCell', halftoneCellPx(oh));
     p.setFloat('uBlack', NOIR_VEC3.black);
+    p.setFloat('uGraphite', NOIR_VEC3.graphite);
     p.setFloat('uSteel', NOIR_VEC3.steel);
-    p.setFloat('uSilver', NOIR_VEC3.silver);
     p.setFloat('uPaper', NOIR_VEC3.paper);
-    p.setFloat('uWhite', NOIR_VEC3.white);
     this.quad.draw();
 
     // Back to the baseline.

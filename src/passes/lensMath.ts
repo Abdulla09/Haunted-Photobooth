@@ -17,14 +17,19 @@ import type { FaceBlend } from '../inference/poseMath.ts';
  * (the opposite of a naive "33 is on the left" reading; it matches the
  * Left = screen-left blendshape convention in inference/poseMath.ts).
  *
- * Only the two corners are used, never the eyelids, so blinking does not
- * move or resize a lens.
+ * Only the two corners place and size a lens, never the eyelids, so
+ * blinking does not move or resize it; the face-oval side landmarks
+ * (234 / 454) only give the strap ends.
  */
 
-/** Lens order: [screen-left, screen-right]. */
+/**
+ * Lens order: [screen-left, screen-right]. `ear` is the face-oval side
+ * landmark on the same screen side (the strap end): 454 is the subject's
+ * left cheek side (screen-left after mirroring), 234 the subject's right.
+ */
 export const LENS_EYES = [
-  { outer: 263, inner: 362, squint: 'eyeSquintLeft', side: -1 },
-  { outer: 33, inner: 133, squint: 'eyeSquintRight', side: 1 },
+  { outer: 263, inner: 362, squint: 'eyeSquintLeft', side: -1, ear: 454 },
+  { outer: 33, inner: 133, squint: 'eyeSquintRight', side: 1, ear: 234 },
 ] as const;
 
 /** Time constant of the per-frame lens smoothing. */
@@ -33,27 +38,26 @@ export const LENS_SMOOTHING_MS = 60;
 export const LENS_MIN_FORESHORTEN = 0.35;
 /** Lens height lost at full squint. */
 export const LENS_SQUINT_HEIGHT_LOSS = 0.1;
-/** Round goggles, in eye widths (corner distance): centre shift up from the corner midpoint, radius. */
-export const LENS_RAISE = 0.12;
-export const LENS_RADIUS = 0.92;
-/** x / y radius ratio (slightly wider than tall). */
-export const LENS_ASPECT = 1.06;
+/**
+ * Round goggles, in eye widths (corner distance): centre shift up from the
+ * corner midpoint, shift toward the nose (sets them close together), and
+ * the lens radius (glass + thin inner rim; diameter 1.6 eye widths). The
+ * black cups add their thickness outside this radius (noir_lens.frag.glsl).
+ */
+export const LENS_RAISE = 0.1;
+export const LENS_INSET = 0.12;
+export const LENS_RADIUS = 0.8;
+/** x / y radius ratio (round). */
+export const LENS_ASPECT = 1.0;
 /** Smallest bridge gap between the two lenses along the eye line, eye widths; radii shrink to keep it. */
 export const LENS_MIN_GAP = 0.06;
-/**
- * Bridge gap the lenses grow toward (eye widths): real eye centres sit about
- * 2.3-2.6 eye widths apart, where LENS_RADIUS alone leaves a wide gap; the
- * radii grow (up to LENS_MAX_RADIUS) so the goggles nearly touch.
- */
-export const LENS_TARGET_GAP = 0.1;
-export const LENS_MAX_RADIUS = 1.2;
 /** Inward tilt of each lens relative to the eye line, radians (+ = inner end down). */
 export const LENS_TILT = 0;
-
 export interface LensFrame {
   /**
    * Lens centre in output px, GL convention (origin bottom-left, y up): the
-   * eye-corner midpoint raised by LENS_RAISE eye widths along the up axis.
+   * eye-corner midpoint raised by LENS_RAISE eye widths along the up axis and
+   * moved LENS_INSET eye widths toward the nose along the eye line.
    */
   cx: number;
   cy: number;
@@ -79,10 +83,13 @@ export interface LensFrame {
   heightScale: number;
   /** -1 = screen-left lens, +1 = screen-right lens. */
   side: number;
+  /** Strap end in output px (GL): the face-oval side landmark on this lens's side (LENS_EYES.ear). */
+  sx: number;
+  sy: number;
 }
 
 export function createLensFrame(side: number): LensFrame {
-  return { cx: 0, cy: 0, ax: side, ay: 0, ux: 0, uy: 1, angle: side < 0 ? Math.PI : 0, width: 0, radius: 0, foreshorten: 1, heightScale: 1, side };
+  return { cx: 0, cy: 0, ax: side, ay: 0, ux: 0, uy: 1, angle: side < 0 ? Math.PI : 0, width: 0, radius: 0, foreshorten: 1, heightScale: 1, side, sx: 0, sy: 0 };
 }
 
 const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
@@ -172,14 +179,19 @@ export function lensFramesFromFace(
     f.ay = bx * Math.sin(t) + by * Math.cos(t);
     finishAxes(f);
     f.width = vals[i * 5 + 4];
-    f.cx = vals[i * 5] + f.ux * LENS_RAISE * f.width;
-    f.cy = vals[i * 5 + 1] + f.uy * LENS_RAISE * f.width;
+    f.cx = vals[i * 5] + f.ux * LENS_RAISE * f.width - f.ax * LENS_INSET * f.width;
+    f.cy = vals[i * 5 + 1] + f.uy * LENS_RAISE * f.width - f.ay * LENS_INSET * f.width;
+    const sx = landmarks[eye.ear * 3] * w;
+    const sy = (1 - landmarks[eye.ear * 3 + 1]) * h;
+    // No usable strap end: a zero-length strap at the lens centre (not drawn).
+    const strapOk = Number.isFinite(sx) && Number.isFinite(sy);
+    f.sx = strapOk ? sx : f.cx;
+    f.sy = strapOk ? sy : f.cy;
     f.radius = LENS_RADIUS * f.width;
     f.foreshorten = lensForeshorten(yaw, eye.side);
     const sq = blend[eye.squint];
     f.heightScale = 1 - LENS_SQUINT_HEIGHT_LOSS * (Number.isFinite(sq) ? clamp(sq, 0, 1) : 0);
   }
-  growLensesToGap(out);
   keepLensGap(out);
   return true;
 }
@@ -195,19 +207,6 @@ export function keepLensGap(f: [LensFrame, LensFrame]): void {
   const minGap = (LENS_MIN_GAP * (f[0].width + f[1].width)) / 2;
   if (!(reach > 0) || d - reach >= minGap) return;
   const k = Math.max(0, d - minGap) / reach;
-  f[0].radius *= k;
-  f[1].radius *= k;
-}
-
-/** Grows both radii by the same factor toward LENS_TARGET_GAP, at most to LENS_MAX_RADIUS eye widths. Never shrinks. */
-export function growLensesToGap(f: [LensFrame, LensFrame]): void {
-  const d = Math.hypot(f[1].cx - f[0].cx, f[1].cy - f[0].cy);
-  const reach = LENS_ASPECT * (f[0].radius * f[0].foreshorten + f[1].radius * f[1].foreshorten);
-  const target = (LENS_TARGET_GAP * (f[0].width + f[1].width)) / 2;
-  if (!(reach > 0) || d - reach <= target) return;
-  let k = (d - target) / reach;
-  for (const l of f) if (l.radius > 0) k = Math.min(k, (LENS_MAX_RADIUS * l.width) / l.radius);
-  if (k <= 1) return;
   f[0].radius *= k;
   f[1].radius *= k;
 }
@@ -257,6 +256,8 @@ export class LensSmoother {
       s.radius += a * (t.radius - s.radius);
       s.foreshorten += a * (t.foreshorten - s.foreshorten);
       s.heightScale += a * (t.heightScale - s.heightScale);
+      s.sx += a * (t.sx - s.sx);
+      s.sy += a * (t.sy - s.sy);
       let ax = s.ax + a * (t.ax - s.ax);
       let ay = s.ay + a * (t.ay - s.ay);
       const len = Math.hypot(ax, ay);

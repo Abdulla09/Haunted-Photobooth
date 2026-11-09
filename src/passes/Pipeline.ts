@@ -6,6 +6,7 @@ import { NoirFigurePass } from './NoirFigurePass.ts';
 import { NoirGradePass } from './NoirGradePass.ts';
 import { NoirHatPass } from './NoirHatPass.ts';
 import { NoirLensPass } from './NoirLensPass.ts';
+import { NoirMaskPass } from './NoirMaskPass.ts';
 import type { FrameState, Mode, RenderPass } from './Pass.ts';
 import { PresentPass } from './PresentPass.ts';
 import { ShatterPass } from './ShatterPass.ts';
@@ -13,7 +14,7 @@ import { shouldRenderTwos, twosIndex } from './twos.ts';
 import { generateWedges } from '../shatter/wedges.ts';
 
 /**
- * Holds fixed ordered pass lists. The noir scene (background, figure, collar, lenses, hat into
+ * Holds fixed ordered pass lists. The noir scene (background, figure, collar, mask, lenses, hat into
  * targets.monster, then the film grade into targets.grade) runs "on twos":
  * only when the 12 fps frame index changes, or right after a mode change or
  * resize. The per-frame lists run every frame: PresentPass shows the held
@@ -46,7 +47,9 @@ export class Pipeline {
     const figure = new NoirFigurePass((f) => f.targets.monster);
     // 3D popped collar behind the head (needs a tracked face; anchored to the shoulders when posed).
     const collar = new NoirCollarPass((f) => f.targets.monster);
-    // Goggle lenses over the figure's head (needs a tracked face).
+    // 3D fabric mask on the tracked face mesh, over the figure's hood (needs a tracked face).
+    const mask = new NoirMaskPass((f) => f.targets.monster);
+    // Goggle lenses over the mask (needs a tracked face).
     const lens = new NoirLensPass((f) => f.targets.monster);
     // 3D fedora after the lenses, so the brim covers their tops.
     const hat = new NoirHatPass((f) => f.targets.monster);
@@ -59,10 +62,10 @@ export class Pipeline {
     this.shatter = shatter;
 
     this.normal = [normalFeed];
-    this.noirScene = [background, figure, collar, lens, hat, grade];
+    this.noirScene = [background, figure, collar, mask, lens, hat, grade];
     this.monster = [present];
     this.transitioning = [transFeed, shatter];
-    this.all = [shatter, normalFeed, background, figure, collar, lens, hat, grade, present, transFeed];
+    this.all = [shatter, normalFeed, background, figure, collar, mask, lens, hat, grade, present, transFeed];
   }
 
   init(ctx: GlContext): void {

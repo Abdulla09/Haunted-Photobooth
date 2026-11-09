@@ -13,9 +13,9 @@ precision highp float;
 // also outside the person mask: no camera detail, a sculpted head normal
 // (ellipsoid turned by the face matrix, flattened into front / cheek planes
 // with a jaw edge, plus nose ridge, muzzle and cheekbone relief), a ~3 px
-// terminator, tones coal..silver with a thin highlight, and a spider web
-// from the nose bridge (ink lines on the lit side, steel hairlines in
-// shadow). Around the hood a black coat backfill covers camera background
+// terminator, tones coal..steel (the face itself is NoirMaskPass's mesh with
+// the web; this hood is the black head behind it), and a dark turtleneck
+// between the chin and the collar. Around the hood a black coat backfill covers camera background
 // between the head and the collar. Hard cel step: shadow is solid black,
 // lit areas are printed through the halftone screen. Thin back-light rim on
 // up / up-right facing edges, a 1 px ink line elsewhere. Premultiplied output.
@@ -68,8 +68,6 @@ uniform float uBackfill;       // 1 = draw the black backfill (noir background),
 uniform vec2 uHoodCenter;      // ellipsoid centre
 uniform vec3 uHoodRadii;       // ellipsoid radii px (model x, y, z)
 uniform mat3 uHoodRot;         // model -> view rotation
-uniform vec4 uWeb;             // origin xy, unit eye-line axis zw
-uniform vec2 uWebScale;        // unit px, x foreshortening
 uniform vec3 uSteel;
 in vec2 vUv;
 out vec4 outColor;
@@ -94,7 +92,11 @@ const float GLOVE_SEAM        = 0.6;         // seam line strength
 // only planes turned toward the upper-left key (cheek, nose side, muzzle) print.
 const float HOOD_BIAS     = -0.045;
 const float HOOD_SPAN     = 0.12;     // t above the terminator mapped onto coal..silver (full at dot ~0.72)
-const float HOOD_HL       = 1.3;      // highlight (nose ridge) above this many spans: paper
+// Turtleneck under the chin (face heights from the chin, landmark 152, along the face up axis).
+const vec2  NECK_Y = vec2(-0.62, 0.2);     // bottom (fades into the coat) .. top (under the hood / mask)
+const vec2  NECK_HW = vec2(0.3, 0.36);     // half-width at the chin / at the bottom
+const float NECK_FOLD_PERIOD = 0.16;       // soft horizontal rolls
+const float NECK_TERMINATOR = 0.6;         // dot(n, L) above this prints coal
 const float HOOD_SOFT     = 1.5;      // terminator half-width in fwidth(t) units (~3 px)
 const float HOOD_UNION_K  = 0.12;     // smooth-union radius, face heights
 const vec2  HOOD_SIDE_DARK = vec2(0.12, 0.3); // the far sides of the head (ellipsoid u.z) turn to shadow
@@ -111,20 +113,6 @@ const float CHEEK_HOLLOW  = 0.02;
 const float FRONT_TILT    = 0.6;      // lateral tilt of the front plane per unit u.x
 const float CHEEK_TILT    = 0.58;     // lateral tilt of the cheek planes
 const float JAW_DOWN      = 0.75;     // normal y under the jaw edge
-// Web on the lower face (web units = eye-to-eye distance, origin between the eyes).
-const vec2  WEB_ORIGIN    = vec2(0.0, -0.02); // nose bridge just below the goggle bridge
-const float WEB_A0        = 3.4033920; // 195 deg
-const float WEB_STEP      = 0.2617994; // 15 deg -> 11 spokes to 345 deg
-const float WEB_SAG       = 0.07;     // arcs sag toward the origin between spokes
-const float WEB_R_MIN     = 0.1;
-const float WEB_R_MAX     = 2.8;
-const float WEB_HW_PER_UNIT = 0.0065; // lit line half-width, px per web-unit px (~0.8 px at 720p)
-const float WEB_ALPHA_LIT = 0.95;     // ink lines through the lit halftone
-const float WEB_ALPHA_DARK = 0.35;    // steel hairlines on the black
-// Goggles in web units (lens centres at the eye centres): the web starts below them.
-const vec2  WEB_LENS_C    = vec2(0.5, 0.1);
-const vec2  WEB_LENS_R    = vec2(0.5, 0.48);
-
 const int BONE_A[16] = int[16](0, 1, 2, 3, 5, 6, 7, 9, 10, 11, 13, 14, 15, 17, 18, 19);
 const int BONE_B[16] = int[16](1, 2, 3, 4, 6, 7, 8, 10, 11, 12, 14, 15, 16, 18, 19, 20);
 const int PALM[6] = int[6](0, 1, 5, 9, 13, 17);
@@ -319,46 +307,30 @@ vec3 hoodNormal(vec2 p, out float facing) {
   return normalize(uHoodRot * (nu / uHoodRadii));
 }
 
-// Antialiased line coverage for a px distance and half-width.
-float lineCov(float dpx, float hw) {
-  return 1.0 - smoothstep(hw - 0.5, hw + 0.5, dpx);
-}
-
-// Face web at p: px distance to the nearest line (radial spokes from the
-// nose bridge plus sagging arcs between them), and the fade (x: radius range
-// and goggle clip).
-vec2 webDist(vec2 p) {
-  vec2 d = p - uWeb.xy;
-  vec2 ax = uWeb.zw;
-  vec2 q = vec2(dot(d, ax), dot(d, vec2(-ax.y, ax.x))) / uWebScale.x;
-  q.x /= uWebScale.y;
-  // Clip: only below / outside the goggles.
-  float e = length((vec2(abs(q.x), q.y) - WEB_LENS_C) / WEB_LENS_R);
-  float clip = smoothstep(1.06, 1.14, e) * step(q.y, WEB_LENS_C.y);
-  q -= WEB_ORIGIN;
-  float r = length(q);
-  float range = smoothstep(WEB_R_MIN, WEB_R_MIN + 0.1, r) * (1.0 - smoothstep(WEB_R_MAX - 0.3, WEB_R_MAX, r));
-  float dmin = 1e6;
-  for (int i = 0; i < 11; i++) {
-    float an = WEB_A0 + float(i) * WEB_STEP;
-    vec2 dir = vec2(cos(an), sin(an));
-    float f = q.x * dir.y - q.y * dir.x;
-    float dpx = abs(f) / max(length(vec2(dFdx(f), dFdy(f))), 1e-6);
-    dmin = min(dmin, dot(q, dir) > 0.0 ? dpx : 1e6);
-  }
-  // Arcs across the fan, sagging toward the origin between the spokes.
-  float th = atan(q.y, q.x);
-  th = th < 0.0 ? th + 6.2831853 : th;
-  float ph = (th - WEB_A0) / WEB_STEP;
-  float inFan = step(0.0, ph) * step(ph, 10.0);
-  float sag = 1.0 - WEB_SAG * sin(3.14159265 * fract(ph));
-  for (int k = 0; k < 4; k++) {
-    float rk = k == 0 ? 0.55 : (k == 1 ? 0.9 : (k == 2 ? 1.32 : 1.8));
-    float f = r - rk * sag;
-    float dpx = abs(f) / max(length(vec2(dFdx(f), dFdy(f))), 1e-6);
-    dmin = min(dmin, inFan > 0.5 ? dpx : 1e6);
-  }
-  return vec2(dmin, range * clip);
+// Dark turtleneck between the chin and the collar: a cylinder below the
+// chin (face-local frame), black with coal through the halftone on the lit
+// side and on soft horizontal rolls that bow down at the centre. Returns
+// colour and coverage.
+vec4 turtleneck(vec2 p) {
+  float H = uHoodShape.x;
+  vec2 up = uHoodShape.yz;
+  vec2 d = p - uHoodPoly[18];
+  float yl = dot(d, up) / H;
+  float xl = dot(d, vec2(up.y, -up.x)) / H;
+  float hw = mix(NECK_HW.x, NECK_HW.y, smoothstep(0.0, NECK_Y.x, yl));
+  float sdx = (abs(xl) - hw) * H; // px, + outside
+  float a = (1.0 - smoothstep(-1.0, 1.0, sdx))
+          * (1.0 - smoothstep(NECK_Y.y - 0.05, NECK_Y.y, yl))
+          * smoothstep(NECK_Y.x, NECK_Y.x + 0.12, yl);
+  float xn = clamp(xl / hw, -1.0, 1.0);
+  float yf = (yl + 0.06 * (1.0 - xn * xn)) / NECK_FOLD_PERIOD;
+  float fold = sin(6.2831853 * yf) * smoothstep(0.02, -0.1, yl);
+  vec3 nn = normalize(vec3(0.95 * xn, 0.45 * fold, sqrt(max(1.0 - 0.9 * xn * xn, 0.05))));
+  float t = dot(nn, uLightDir);
+  float aa = max(fwidth(t), 1e-4);
+  float lit = smoothstep(NECK_TERMINATOR - aa, NECK_TERMINATOR + aa, t);
+  vec3 c = mix(uBlack, htPrint(uBlack, uGraphite, uCoal.g, p, uCell), lit);
+  return vec4(c, a);
 }
 
 void main() {
@@ -416,6 +388,7 @@ void main() {
   float fill = 0.0;
   float hoodY = 0.0;
   vec3 hoodCol = uBlack;
+  vec4 neck = vec4(0.0);
   if (uHoodValid != 0 && px.x >= uHoodBox.x && px.y >= uHoodBox.y && px.x <= uHoodBox.z && px.y <= uHoodBox.w) {
     // Derivatives inside: quads straddling the box edge have zero coverage there.
     vec3 hc = hoodCoverage(px);
@@ -430,20 +403,11 @@ void main() {
     float hlit = smoothstep(uTerminator - haa, uTerminator + haa, th) * (1.0 - smoothstep(0.82, 0.92, hoodY))
                * smoothstep(HOOD_SIDE_DARK.x, HOOD_SIDE_DARK.y, hFacing);
     float hu = clamp((th - uTerminator) / HOOD_SPAN, 0.0, 1.0);
-    vec3 hTarget = mix(uCoal, uSilver, hu);
-    vec3 hPrinted = htPrint(mix(uBlack, uCoal, hu), mix(uGraphite, uPaper, hu), hTarget.g, px, uCell);
+    // Toned down to the mesh mask's range (coal..steel): the face itself is NoirMaskPass.
+    vec3 hTarget = mix(uCoal, uSteel, hu);
+    vec3 hPrinted = htPrint(mix(uBlack, uCoal, hu), mix(uGraphite, uSilver, hu), hTarget.g, px, uCell);
     hoodCol = mix(uBlack, hPrinted, hlit);
-    // Thin bright highlight where the surface faces the key light most (nose ridge's lit side).
-    float hlT = uTerminator + HOOD_HL * HOOD_SPAN;
-    float hl = smoothstep(hlT - haa, hlT + haa, th) * hlit;
-    hoodCol = mix(hoodCol, htPrint(uSilver, uWhite, uPaper.g, px, uCell), hl);
-    // Web: solid ink lines cutting through the lit halftone, faint steel hairlines on the black.
-    vec2 wd = webDist(px);
-    float hw = clamp(WEB_HW_PER_UNIT * uWebScale.x, 0.55, 2.0);
-    float wLit = lineCov(wd.x, hw) * wd.y;
-    float wDark = lineCov(wd.x, 0.6 * hw) * wd.y;
-    hoodCol = mix(hoodCol, uBlack, wLit * WEB_ALPHA_LIT * hlit);
-    hoodCol = mix(hoodCol, uSteel, wDark * WEB_ALPHA_DARK * (1.0 - hlit));
+    neck = turtleneck(px);
   }
 
   // --- Black leather gloves inside the tracked hand regions. ---
@@ -481,9 +445,10 @@ void main() {
   float outFade = 1.0 - smoothstep(HOOD_OUT_TOP.x, HOOD_OUT_TOP.y, hoodY);
   fill *= outFade * uBackfill;
   float hoodOut = hoodA * outFade; // hood coverage outside the person mask
+  float neckA = neck.a * (1.0 - gloveA);
 
   if (!seg) {
-    outColor = vec4(mix(color, hoodCol, hoodA), 1.0); // full frame, no rim
+    outColor = vec4(mix(mix(color, neck.rgb, neckA), hoodCol, hoodA), 1.0); // full frame, no rim
     return;
   }
 
@@ -497,7 +462,7 @@ void main() {
   float gLen = length(grad);
   float sd = gLen > 1e-4 ? (m - 0.5) / gLen : (m > 0.5 ? 1e3 : -1e3);
   float cover = clamp(0.5 + sd, 0.0, 1.0);
-  if (cover <= 0.0 && fill <= 0.0 && hoodOut <= 0.0) {
+  if (cover <= 0.0 && fill <= 0.0 && hoodOut <= 0.0 && neckA <= 0.0) {
     outColor = vec4(0.0);
     return;
   }
@@ -513,9 +478,10 @@ void main() {
   color = mix(color, uInk, inkLine * (1.0 - rimAmt));
   color = mix(color, rimCol, rimLine * rimAmt);
 
-  // Premultiplied figure, black backfill behind it, then the hood on top.
+  // Premultiplied figure, black backfill behind it, the turtleneck, then the hood on top.
   vec4 res = vec4(color * cover, cover);
   res += (1.0 - res.a) * fill * vec4(uBlack, 1.0);
+  res = mix(res, vec4(neck.rgb, 1.0), neckA);
   res = mix(res, vec4(hoodCol, 1.0), max(hoodA * cover, hoodOut));
   outColor = res;
 }

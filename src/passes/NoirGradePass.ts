@@ -12,8 +12,8 @@ import gradeFrag from '../shaders/noir_grade.frag.glsl?raw';
 import { filmFrame, MAX_SCRATCHES, type FilmFrame } from './filmMath.ts';
 import type { FrameState, RenderPass } from './Pass.ts';
 
-/** Halation: luminance above this glows. */
-const HALATION_THRESHOLD = 0.75;
+/** Halation: luminance above this glows (above the goggle glass, #C4C4C4..#E6E6E6, so the lenses never glow). */
+const HALATION_THRESHOLD = 0.92;
 /** Halation blur (1/4 res, one blur9 round), outermost tap in frame-height units. */
 const HALATION_RADIUS = 0.012;
 

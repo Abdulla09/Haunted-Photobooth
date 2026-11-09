@@ -5,11 +5,10 @@ import {
   createLensFrame,
   LENS_EYES,
   LENS_MIN_FORESHORTEN,
-  LENS_MAX_RADIUS,
   LENS_MIN_GAP,
   LENS_RADIUS,
-  LENS_TARGET_GAP,
   LENS_RAISE,
+  LENS_INSET,
   lensGap,
   LENS_SMOOTHING_MS,
   lensForeshorten,
@@ -51,17 +50,20 @@ function yawMatrix(yaw: number): Float32Array {
 const frames = (): [LensFrame, LensFrame] => [createLensFrame(-1), createLensFrame(1)];
 
 describe('lensFramesFromFace', () => {
-  it('raises the corner midpoint, sizes from the corner distance and points x to the outer side', () => {
+  it('raises and insets the corner midpoint, sizes from the corner distance and points x to the outer side', () => {
     const out = frames();
     expect(lensFramesFromFace(level(), identityMat4(), createBlend(), W, H, out)).toBe(true);
     const [l, r] = out;
-    expect(l.cx).toBeCloseTo(0.42 * W, 3);
-    expect(l.cy).toBeCloseTo(0.6 * H + LENS_RAISE * 0.08 * W, 3);
-    expect(l.width).toBeCloseTo(0.08 * W, 3);
-    // 2 * 1.06 * 0.92 eye widths would leave a 0.05 gap at 2 eye widths apart: shrunk to the minimum gap.
-    expect(l.radius).toBeLessThan(LENS_RADIUS * l.width);
-    expect(l.radius).toBeGreaterThan(0.9 * LENS_RADIUS * l.width);
-    expect(lensGap(out)).toBeCloseTo(LENS_MIN_GAP * l.width, 3);
+    const ew = 0.08 * W;
+    expect(l.cx).toBeCloseTo(0.42 * W + LENS_INSET * ew, 3); // moved toward the nose (right)
+    expect(r.cx).toBeCloseTo(0.58 * W - LENS_INSET * ew, 3);
+    expect(l.cy).toBeCloseTo(0.6 * H + LENS_RAISE * ew, 3);
+    expect(l.width).toBeCloseTo(ew, 3);
+    // Diameter 1.6 eye widths; 2 - 2 * 0.12 - 1.6 = 0.16 eye widths of bridge: no shrink.
+    expect(l.radius).toBeCloseTo(LENS_RADIUS * ew, 3);
+    expect(2 * LENS_RADIUS).toBeGreaterThanOrEqual(1.55);
+    expect(2 * LENS_RADIUS).toBeLessThanOrEqual(1.65);
+    expect(lensGap(out)).toBeCloseTo((2 - 2 * LENS_INSET - 2 * LENS_RADIUS) * ew, 3);
     expect(l.ax).toBeCloseTo(-1, 6); // screen-left lens: outer corner is to the left
     expect(r.ax).toBeCloseTo(1, 6);
     expect(l.uy).toBeCloseTo(1, 6); // both "up" axes point up
@@ -72,6 +74,25 @@ describe('lensFramesFromFace', () => {
     expect(r.heightScale).toBe(1);
   });
 
+  it('ends each strap at the face-oval side landmark on its own screen side', () => {
+    const lm = level();
+    lm[454 * 3] = 0.25; // subject's left cheek side: screen-left after mirroring
+    lm[454 * 3 + 1] = 0.45;
+    lm[234 * 3] = 0.75;
+    lm[234 * 3 + 1] = 0.46;
+    const out = frames();
+    lensFramesFromFace(lm, identityMat4(), createBlend(), W, H, out);
+    expect(out[0].sx).toBeCloseTo(0.25 * W, 3);
+    expect(out[0].sy).toBeCloseTo(0.55 * H, 3);
+    expect(out[1].sx).toBeCloseTo(0.75 * W, 3);
+    expect(out[1].sy).toBeCloseTo(0.54 * H, 3);
+    // Strap ends lie beyond the outer side of their lens.
+    for (const f of out) expect((f.sx - f.cx) * f.ax + (f.sy - f.cy) * f.ay).toBeGreaterThan(0);
+    // A non-finite strap end collapses to the lens centre.
+    lm[234 * 3] = NaN;
+    lensFramesFromFace(lm, identityMat4(), createBlend(), W, H, out);
+    expect(out[1].sx).toBe(out[1].cx);
+  });
   it('corrects for aspect (px distances) and takes the roll from the eye line', () => {
     const lm = face({ lo: [0.4, 0.3], li: [0.4, 0.4], ro: [0.6, 0.4], ri: [0.55, 0.4] });
     const out = frames();
@@ -85,21 +106,7 @@ describe('lensFramesFromFace', () => {
     expect(out[0].ay).toBeCloseTo(-ly / ll, 6);
   });
 
-  it('grows wide-set lenses toward the target gap, capped at the maximum radius', () => {
-    // Eye centres 2.5 eye widths apart (typical real face): grows to the 0.1 gap.
-    const wide = face({ lo: [0.36, 0.4], li: [0.44, 0.4], ro: [0.64, 0.4], ri: [0.56, 0.4] });
-    const out = frames();
-    lensFramesFromFace(wide, identityMat4(), createBlend(), W, H, out);
-    expect(lensGap(out)).toBeCloseTo(LENS_TARGET_GAP * out[0].width, 3);
-    expect(out[0].radius).toBeGreaterThan(LENS_RADIUS * out[0].width);
-    // Very wide-set: capped, the gap stays larger.
-    const far = face({ lo: [0.2, 0.4], li: [0.28, 0.4], ro: [0.8, 0.4], ri: [0.72, 0.4] });
-    lensFramesFromFace(far, identityMat4(), createBlend(), W, H, out);
-    expect(out[0].radius).toBeCloseTo(LENS_MAX_RADIUS * out[0].width, 6);
-    expect(lensGap(out)).toBeGreaterThan(LENS_TARGET_GAP * out[0].width);
-  });
-
-  it('never lets the lenses come closer than the minimum gap, and caps their size', () => {
+  it('never lets the lenses come closer than the minimum gap, and never grows them', () => {
     fc.assert(
       fc.property(
         fc.double({ min: 0.0, max: 0.15, noNaN: true }),
@@ -118,7 +125,7 @@ describe('lensFramesFromFace', () => {
           const w = (out[0].width + out[1].width) / 2;
           expect(lensGap(out)).toBeGreaterThanOrEqual(LENS_MIN_GAP * w - 1e-6);
           for (const f of out) {
-            expect(f.radius).toBeLessThanOrEqual(LENS_MAX_RADIUS * f.width + 1e-9);
+            expect(f.radius).toBeLessThanOrEqual(LENS_RADIUS * f.width + 1e-9);
             expect(f.radius).toBeGreaterThanOrEqual(0);
           }
         },
@@ -139,10 +146,10 @@ describe('lensFramesFromFace', () => {
     expect(out[1].heightScale).toBeCloseTo(0.95, 9);
   });
 
-  it('ignores every landmark except the four corners (blinks do not change the lens)', () => {
+  it('ignores every landmark except the four corners and the strap ends (blinks do not change the lens)', () => {
     const base = frames();
     lensFramesFromFace(level(), identityMat4(), createBlend(), W, H, base);
-    const corners = new Set<number>(LENS_EYES.flatMap((e) => [e.outer, e.inner]));
+    const corners = new Set<number>(LENS_EYES.flatMap((e) => [e.outer, e.inner, e.ear]));
     fc.assert(
       fc.property(fc.array(fc.tuple(fc.nat(FACE_LANDMARK_COUNT * 3 - 1), fc.double({ min: -1, max: 2, noNaN: true }))), (edits) => {
         const lm = level();
@@ -220,7 +227,11 @@ describe('LensSmoother', () => {
     const s2 = new LensSmoother();
     s1.update(a, identityMat4(), blend, W, H, 16);
     s2.update(a, identityMat4(), blend, W, H, 16);
-    expect(s1.frames[0].cx).toBeCloseTo(0.42 * W, 3);
+    const fa = frames();
+    const fb = frames();
+    lensFramesFromFace(a, identityMat4(), blend, W, H, fa);
+    lensFramesFromFace(b, identityMat4(), blend, W, H, fb);
+    expect(s1.frames[0].cx).toBeCloseTo(fa[0].cx, 3);
     // One 84 ms step equals two 42 ms steps toward a fixed target.
     s1.update(b, identityMat4(), blend, W, H, 84);
     s2.update(b, identityMat4(), blend, W, H, 42);
@@ -228,7 +239,7 @@ describe('LensSmoother', () => {
     expect(s1.frames[0].cx).toBeCloseTo(s2.frames[0].cx, 3);
     expect(s1.frames[1].width).toBeCloseTo(s2.frames[1].width, 3);
     const k = 1 - Math.exp(-84 / LENS_SMOOTHING_MS);
-    expect(s1.frames[0].cx).toBeCloseTo(0.42 * W + k * (0.35 - 0.42) * W, 3);
+    expect(s1.frames[0].cx).toBeCloseTo(fa[0].cx + k * (fb[0].cx - fa[0].cx), 3);
   });
 
   it('keeps the smoothed axis unit length and leaves frames untouched on bad input', () => {
