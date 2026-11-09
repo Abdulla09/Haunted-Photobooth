@@ -33,12 +33,35 @@ export const LENS_SMOOTHING_MS = 60;
 export const LENS_MIN_FORESHORTEN = 0.35;
 /** Lens height lost at full squint. */
 export const LENS_SQUINT_HEIGHT_LOSS = 0.1;
+/** Round goggles, in eye widths (corner distance): centre shift up from the corner midpoint, radius. */
+export const LENS_RAISE = 0.12;
+export const LENS_RADIUS = 0.92;
+/** x / y radius ratio (slightly wider than tall). */
+export const LENS_ASPECT = 1.06;
+/** Smallest bridge gap between the two lenses along the eye line, eye widths; radii shrink to keep it. */
+export const LENS_MIN_GAP = 0.06;
+/**
+ * Bridge gap the lenses grow toward (eye widths): real eye centres sit about
+ * 2.3-2.6 eye widths apart, where LENS_RADIUS alone leaves a wide gap; the
+ * radii grow (up to LENS_MAX_RADIUS) so the goggles nearly touch.
+ */
+export const LENS_TARGET_GAP = 0.1;
+export const LENS_MAX_RADIUS = 1.2;
+/** Inward tilt of each lens relative to the eye line, radians (+ = inner end down). */
+export const LENS_TILT = 0;
 
 export interface LensFrame {
-  /** Centre (midpoint of the eye corners) in output px, GL convention (origin bottom-left, y up). */
+  /**
+   * Lens centre in output px, GL convention (origin bottom-left, y up): the
+   * eye-corner midpoint raised by LENS_RAISE eye widths along the up axis.
+   */
   cx: number;
   cy: number;
-  /** Unit x axis in px space, pointing from the inner to the OUTER corner. */
+  /**
+   * Unit x axis in px space toward the OUTER side, along the common eye line
+   * (screen-left eye centre -> screen-right eye centre, negated for the
+   * screen-left lens), turned by LENS_TILT; both lenses share the roll.
+   */
   ax: number;
   ay: number;
   /** Unit y axis (lens "up"): the perpendicular of (ax, ay) on the forehead side. */
@@ -48,6 +71,8 @@ export interface LensFrame {
   angle: number;
   /** Corner distance in px (px space is aspect-correct). */
   width: number;
+  /** Lens y radius in px (LENS_RADIUS * width, shrunk to keep LENS_MIN_GAP); x radius = LENS_ASPECT * radius * foreshorten. */
+  radius: number;
   /** x foreshortening, clamp(cos(yaw), 0.35, 1) on the far lens, 1 on the near lens. */
   foreshorten: number;
   /** Height scale, 1 - 0.1 * squint. */
@@ -57,7 +82,7 @@ export interface LensFrame {
 }
 
 export function createLensFrame(side: number): LensFrame {
-  return { cx: 0, cy: 0, ax: side, ay: 0, ux: 0, uy: 1, angle: side < 0 ? Math.PI : 0, width: 0, foreshorten: 1, heightScale: 1, side };
+  return { cx: 0, cy: 0, ax: side, ay: 0, ux: 0, uy: 1, angle: side < 0 ? Math.PI : 0, width: 0, radius: 0, foreshorten: 1, heightScale: 1, side };
 }
 
 const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
@@ -130,21 +155,67 @@ export function lensFramesFromFace(
     vals[e * 5 + 3] = dy / width;
     vals[e * 5 + 4] = width;
   }
+  // Common eye line (screen-left -> screen-right eye centre) gives the roll of both lenses.
+  const lx = vals[5] - vals[0];
+  const ly = vals[6] - vals[1];
+  const ll = Math.hypot(lx, ly);
+  if (!(ll > 1e-6)) return false;
   for (let i = 0; i < 2; i++) {
     const f = out[i];
     const eye = LENS_EYES[i];
     f.side = eye.side;
-    f.cx = vals[i * 5];
-    f.cy = vals[i * 5 + 1];
-    f.ax = vals[i * 5 + 2];
-    f.ay = vals[i * 5 + 3];
+    // Outer direction, tilted inward by LENS_TILT (inner end down on both lenses).
+    const bx = (eye.side * lx) / ll;
+    const by = (eye.side * ly) / ll;
+    const t = LENS_TILT * eye.side;
+    f.ax = bx * Math.cos(t) - by * Math.sin(t);
+    f.ay = bx * Math.sin(t) + by * Math.cos(t);
+    finishAxes(f);
     f.width = vals[i * 5 + 4];
+    f.cx = vals[i * 5] + f.ux * LENS_RAISE * f.width;
+    f.cy = vals[i * 5 + 1] + f.uy * LENS_RAISE * f.width;
+    f.radius = LENS_RADIUS * f.width;
     f.foreshorten = lensForeshorten(yaw, eye.side);
     const sq = blend[eye.squint];
     f.heightScale = 1 - LENS_SQUINT_HEIGHT_LOSS * (Number.isFinite(sq) ? clamp(sq, 0, 1) : 0);
-    finishAxes(f);
   }
+  growLensesToGap(out);
+  keepLensGap(out);
   return true;
+}
+
+/**
+ * Shrinks both radii by the same factor when the bridge gap along the line
+ * between the lens centres would be below LENS_MIN_GAP mean eye widths
+ * (x radii = LENS_ASPECT * radius * foreshorten).
+ */
+export function keepLensGap(f: [LensFrame, LensFrame]): void {
+  const d = Math.hypot(f[1].cx - f[0].cx, f[1].cy - f[0].cy);
+  const reach = LENS_ASPECT * (f[0].radius * f[0].foreshorten + f[1].radius * f[1].foreshorten);
+  const minGap = (LENS_MIN_GAP * (f[0].width + f[1].width)) / 2;
+  if (!(reach > 0) || d - reach >= minGap) return;
+  const k = Math.max(0, d - minGap) / reach;
+  f[0].radius *= k;
+  f[1].radius *= k;
+}
+
+/** Grows both radii by the same factor toward LENS_TARGET_GAP, at most to LENS_MAX_RADIUS eye widths. Never shrinks. */
+export function growLensesToGap(f: [LensFrame, LensFrame]): void {
+  const d = Math.hypot(f[1].cx - f[0].cx, f[1].cy - f[0].cy);
+  const reach = LENS_ASPECT * (f[0].radius * f[0].foreshorten + f[1].radius * f[1].foreshorten);
+  const target = (LENS_TARGET_GAP * (f[0].width + f[1].width)) / 2;
+  if (!(reach > 0) || d - reach <= target) return;
+  let k = (d - target) / reach;
+  for (const l of f) if (l.radius > 0) k = Math.min(k, (LENS_MAX_RADIUS * l.width) / l.radius);
+  if (k <= 1) return;
+  f[0].radius *= k;
+  f[1].radius *= k;
+}
+
+/** Bridge gap along the centre line (px): centre distance minus both x radii. */
+export function lensGap(f: [LensFrame, LensFrame]): number {
+  const d = Math.hypot(f[1].cx - f[0].cx, f[1].cy - f[0].cy);
+  return d - LENS_ASPECT * (f[0].radius * f[0].foreshorten + f[1].radius * f[1].foreshorten);
 }
 
 /**
@@ -183,6 +254,7 @@ export class LensSmoother {
       s.cx += a * (t.cx - s.cx);
       s.cy += a * (t.cy - s.cy);
       s.width += a * (t.width - s.width);
+      s.radius += a * (t.radius - s.radius);
       s.foreshorten += a * (t.foreshorten - s.foreshorten);
       s.heightScale += a * (t.heightScale - s.heightScale);
       let ax = s.ax + a * (t.ax - s.ax);

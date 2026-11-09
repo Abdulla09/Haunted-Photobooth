@@ -8,15 +8,16 @@ import { NOIR_VEC3 } from '../app/palette.ts';
 import vert from '../shaders/fullscreen.vert.glsl?raw';
 import halftoneSrc from '../shaders/halftone.glsl?raw';
 import lensFrag from '../shaders/noir_lens.frag.glsl?raw';
-import { LensSmoother } from './lensMath.ts';
+import { LENS_ASPECT, LensSmoother } from './lensMath.ts';
 import { halftoneCellPx } from './noirMath.ts';
 import type { FrameState, RenderPass } from './Pass.ts';
 
 /**
- * Spider-Noir goggle lenses tracked to the eye corners, drawn premultiplied
- * over the figure (both lenses in one fullscreen draw). Lens frames come from
- * lensMath (corner midpoint, corner distance, outer-corner axis, yaw
- * foreshortening, squint), smoothed per rendered frame.
+ * Spider-Noir round goggles tracked to the eyes, drawn premultiplied over
+ * the figure (both lenses in one fullscreen draw). Lens frames come from
+ * lensMath (raised corner midpoint, radius from the corner distance with a
+ * kept bridge gap, eye-line roll, yaw foreshortening, squint), smoothed per
+ * rendered frame.
  */
 export class NoirLensPass implements RenderPass {
   readonly name = 'noir-lens';
@@ -65,13 +66,15 @@ export class NoirLensPass implements RenderPass {
     p.use();
     const [l0, l1] = this.smoother.frames;
     p.setFloat('uLensA[0]', [l0.cx, l0.cy, l0.ax, l0.ay]);
-    p.setFloat('uLensB[0]', [l0.ux, l0.uy, l0.width, l0.foreshorten]);
+    p.setFloat('uLensB[0]', [l0.ux, l0.uy, l0.radius, l0.foreshorten]);
     p.setFloat('uLensH[0]', l0.heightScale);
     p.setFloat('uLensA[1]', [l1.cx, l1.cy, l1.ax, l1.ay]);
-    p.setFloat('uLensB[1]', [l1.ux, l1.uy, l1.width, l1.foreshorten]);
+    p.setFloat('uLensB[1]', [l1.ux, l1.uy, l1.radius, l1.foreshorten]);
     p.setFloat('uLensH[1]', l1.heightScale);
+    p.setFloat('uLensAspect', LENS_ASPECT);
     p.setFloat('uCell', halftoneCellPx(oh));
-    p.setFloat('uInk', NOIR_VEC3.ink);
+    p.setFloat('uBlack', NOIR_VEC3.black);
+    p.setFloat('uSteel', NOIR_VEC3.steel);
     p.setFloat('uSilver', NOIR_VEC3.silver);
     p.setFloat('uPaper', NOIR_VEC3.paper);
     p.setFloat('uWhite', NOIR_VEC3.white);

@@ -14,6 +14,7 @@ import lumStatsFrag from '../shaders/lumstats.frag.glsl?raw';
 import figureFrag from '../shaders/noir_figure.frag.glsl?raw';
 import { DEFAULT_LUM_RANGE, lumRangeFromSamples, smoothRange, type LumRange } from './lumStats.ts';
 import { createGloveUniforms, gloveUniforms } from './gloveMath.ts';
+import { createHoodFrame, HOOD, hoodFrameFromFace } from './hoodMath.ts';
 import { blur9Sigma, halftoneCellPx, headSphere } from './noirMath.ts';
 import type { FrameState, RenderPass } from './Pass.ts';
 
@@ -59,7 +60,10 @@ function normalize3(v: [number, number, number]): [number, number, number] {
 
 /**
  * Spider-Noir figure in coat material, premultiplied over the background
- * inside the person mask (full frame without a segmenter, no rim).
+ * inside the person mask (full frame without a segmenter, no rim). With a
+ * tracked face, the head becomes the black fabric mask hood (hoodMath: face
+ * oval polygon, projected shading ellipsoid, web frame): no camera detail
+ * there, so no facial features show through.
  *
  * Quarter-res prep: mirrored luminance (sharp + blurred, for the detail
  * high-pass) and the person mask blurred twice (pseudo-normal). The person
@@ -89,6 +93,7 @@ export class NoirFigurePass implements RenderPass {
   private range: LumRange = { ...DEFAULT_LUM_RANGE };
   private hasRange = false;
   private readonly glove = createGloveUniforms();
+  private readonly hood = createHoodFrame();
   private readonly pickTarget: (frame: FrameState) => Target | null;
 
   constructor(pickTarget: (frame: FrameState) => Target | null = () => null) {
@@ -237,6 +242,22 @@ export class NoirFigurePass implements RenderPass {
     p.setFloat('uSilver', NOIR_VEC3.silver);
     p.setFloat('uPaper', NOIR_VEC3.paper);
     p.setFloat('uWhite', NOIR_VEC3.white);
+    p.setFloat('uSteel', NOIR_VEC3.steel);
+    // Mask hood from the tracked face (none = coat on the head too).
+    const hf = this.hood;
+    const hood = frame.face.valid && hoodFrameFromFace(frame.face.landmarks, frame.face.matrix, ow, oh, hf);
+    p.setInt('uHoodValid', hood ? 1 : 0);
+    if (hood) {
+      gl.uniform2fv(p.loc('uHoodPoly'), hf.poly);
+      p.setFloat('uHoodBox', [hf.box[0], hf.box[1], hf.box[2], hf.box[3]]);
+      p.setFloat('uHoodShape', [hf.faceH, hf.up[0], hf.up[1]]);
+      p.setFloat('uHoodParams', [HOOD.expand, HOOD.expandChin, HOOD.up, HOOD.feather]);
+      p.setFloat('uHoodCenter', [hf.center[0], hf.center[1]]);
+      p.setFloat('uHoodRadii', [hf.radii[0], hf.radii[1], hf.radii[2]]);
+      gl.uniformMatrix3fv(p.loc('uHoodRot'), false, hf.rot);
+      p.setFloat('uWeb', [hf.webOrigin[0], hf.webOrigin[1], hf.webAxis[0], hf.webAxis[1]]);
+      p.setFloat('uWebScale', [hf.webUnit, hf.webXScale]);
+    }
     // Glove regions from the fresh hand landmarks (none = coat everywhere).
     const g = this.glove;
     const hands = gloveUniforms(frame.hands, ow, oh, g);

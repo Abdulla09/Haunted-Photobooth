@@ -8,7 +8,11 @@ precision highp float;
 // One hard key light from the upper left on a pseudo-3D normal: the blurred
 // person mask's gradient rounds the silhouette, and a sphere around the head
 // shades it as a ball. A brightness-normalized luminance high-pass adds
-// folds and hands. Hard cel step: shadow is solid black, lit areas are
+// folds and hands. Inside the tracked head (face oval expanded, plus the
+// forehead / hair) a black fabric hood replaces it: no camera detail, an
+// ellipsoid normal turned by the face matrix with nose / brow / muzzle
+// relief, a softer terminator, tones coal..steel, and a faint spider web
+// on the lower face. Hard cel step: shadow is solid black, lit areas are
 // printed through the halftone screen. Thin back-light rim on up / up-right
 // facing edges, a 1 px ink line elsewhere. Premultiplied output.
 // uv: x right, y up. halftone.glsl is inserted after the header.
@@ -49,6 +53,18 @@ uniform vec2 uHandCuff[2];     // cuff end per hand
 uniform vec4 uHandParams[2];   // finger r, thumb r, palm expansion, cuff r
 uniform vec4 uHandBox[2];      // min xy, max xy
 uniform float uHandSize[2];
+// Mask hood (see passes/hoodMath.ts), GL px.
+uniform int uHoodValid;
+uniform vec2 uHoodPoly[36];    // face-oval loop
+uniform vec4 uHoodBox;         // min xy, max xy (expanded hood)
+uniform vec3 uHoodShape;       // face height px, unit face up (xy)
+uniform vec4 uHoodParams;      // expand, chin expand, up shift, feather (face heights)
+uniform vec2 uHoodCenter;      // ellipsoid centre
+uniform vec3 uHoodRadii;       // ellipsoid radii px (model x, y, z)
+uniform mat3 uHoodRot;         // model -> view rotation
+uniform vec4 uWeb;             // origin xy, unit eye-line axis zw
+uniform vec2 uWebScale;        // unit px, x foreshortening
+uniform vec3 uSteel;
 in vec2 vUv;
 out vec4 outColor;
 
@@ -65,6 +81,27 @@ const float GLOVE_DETAIL_BASE = 0.4;         // ... everywhere, plus 1.6x the kn
 const float GLOVE_KNUCKLE_SIGMA = 0.05;      // knuckle highlight radius, fraction of the hand size
 const float GLOVE_PALM_TILT   = 0.6;         // back-of-hand dome: max |n.xy|
 const float GLOVE_SEAM        = 0.6;         // seam line strength
+
+// Mask hood: smooth black fabric, ellipsoid normal with nose / brow / muzzle relief.
+// Inside the hood (no camera detail): t = gain * dot(n, L) + HOOD_BIAS crosses the terminator at
+// dot(n, L) = (0.28 + 0.045) / 0.62 = 0.524, so a camera-facing front (dot 0.506) stays black and
+// only planes turned toward the upper-left key (cheek, nose side, muzzle) print.
+const float HOOD_BIAS     = -0.045;
+const float HOOD_SPAN     = 0.13;     // t above the terminator mapped onto coal..steel (full at dot ~0.73)
+const float HOOD_SOFT     = 2.5;      // terminator half-width in fwidth(t) units (~5 px)
+const float HOOD_UNION_K  = 0.12;     // smooth-union radius, face heights
+const float NOSE_RIDGE    = 0.045;    // relief heights in unit-sphere units
+const float BROW_RIDGE    = 0.03;
+const float MUZZLE        = 0.06;
+const float CHEEK_PLANE   = 0.45;     // cheek normal pulled toward this lateral tilt
+// Web on the lower face (web units = eye-to-eye distance).
+const float WEB_A0        = 3.4906585; // 200 deg
+const float WEB_STEP      = 0.3054326; // 17.5 deg -> 9 spokes to 340 deg
+const float WEB_R_MIN     = 0.18;
+const float WEB_R_MAX     = 2.3;
+const float WEB_HALF_W    = 0.6;      // line half-width, px
+const float WEB_ALPHA_LIT = 0.5;
+const float WEB_ALPHA_DARK = 0.12;
 
 const int BONE_A[16] = int[16](0, 1, 2, 3, 5, 6, 7, 9, 10, 11, 13, 14, 15, 17, 18, 19);
 const int BONE_B[16] = int[16](1, 2, 3, 4, 6, 7, 8, 10, 11, 12, 14, 15, 16, 18, 19, 20);
@@ -158,6 +195,104 @@ void gloveHand(int k, vec2 p, vec3 nBody, inout float sd, inout vec3 gn, inout f
   }
 }
 
+// Signed distance (px, negative inside) to the face-oval polygon (iq).
+float sdOval(vec2 p) {
+  float d = dot(p - uHoodPoly[0], p - uHoodPoly[0]);
+  float s = 1.0;
+  for (int i = 0, j = 35; i < 36; j = i, i++) {
+    vec2 vi = uHoodPoly[i];
+    vec2 vj = uHoodPoly[j];
+    vec2 e = vj - vi;
+    vec2 w = p - vi;
+    vec2 b = w - e * clamp(dot(w, e) / max(dot(e, e), 1e-6), 0.0, 1.0);
+    d = min(d, dot(b, b));
+    bvec3 c = bvec3(p.y >= vi.y, p.y < vj.y, e.x * w.y > e.y * w.x);
+    if (all(c) || all(not(c))) s = -s;
+  }
+  return s * sqrt(d);
+}
+
+float smin(float a, float b, float k) {
+  float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
+  return mix(b, a, h) - k * h * (1.0 - h);
+}
+
+// Hood coverage 0..1 at p: the oval expanded outward (less below the chin),
+// smoothly unioned with a copy shifted up over the forehead / hair.
+float hoodCoverage(vec2 p) {
+  if (p.x < uHoodBox.x || p.y < uHoodBox.y || p.x > uHoodBox.z || p.y > uHoodBox.w) return 0.0;
+  float H = uHoodShape.x;
+  vec2 up = uHoodShape.yz;
+  float yl = dot(p - uHoodPoly[18], up) / H;              // 0 at the chin (152), 1 at the forehead top
+  float ex = mix(uHoodParams.y, uHoodParams.x, smoothstep(0.0, 0.3, yl)) * H;
+  float d1 = sdOval(p) - ex;
+  float d2 = sdOval(p - up * (uHoodParams.z * H)) - uHoodParams.x * H;
+  float d = smin(d1, d2, HOOD_UNION_K * H);
+  float f = 0.5 * uHoodParams.w * H;
+  return 1.0 - smoothstep(-f, f, d);
+}
+
+// Hood normal (view space): orthographic ray cast into the face ellipsoid,
+// relief added on the unit sphere (u: x right, y up, z out of the face).
+vec3 hoodNormal(vec2 p) {
+  mat3 rt = transpose(uHoodRot);
+  vec3 a = rt * vec3(p - uHoodCenter, 0.0) / uHoodRadii;
+  vec3 b = rt * vec3(0.0, 0.0, 1.0) / uHoodRadii;
+  float A = dot(b, b), B = dot(a, b), C = dot(a, a) - 1.0;
+  float z = (-B + sqrt(max(B * B - A * C, 0.0))) / A;
+  vec3 u = normalize(a + b * z);
+  float front = smoothstep(0.2, 0.7, u.z);
+  vec2 g = vec2(0.0);
+  // Nose bridge ridge (eye level down to the tip).
+  // (HOOD_ELLIPSOID: eye line at u.y ~ 0.22, nose tip ~ -0.07, mouth ~ -0.33, chin ~ -0.6.)
+  float wy = smoothstep(-0.14, -0.04, u.y) * (1.0 - smoothstep(0.2, 0.3, u.y));
+  float hn = NOSE_RIDGE * exp(-u.x * u.x / 0.0049) * wy;
+  g.x += hn * (-2.0 * u.x / 0.0049);
+  // Brow ridge.
+  float hb = BROW_RIDGE * exp(-pow((u.y - 0.33) / 0.06, 2.0)) * (1.0 - smoothstep(0.35, 0.65, abs(u.x)));
+  g.y += hb * (-2.0 * (u.y - 0.33) / 0.0036);
+  // Muzzle bulge around the mouth.
+  // Only its sideways rounding is kept, so its lower half does not turn away from the key light.
+  vec2 mq = vec2(u.x / 0.32, (u.y + 0.3) / 0.18);
+  float hm = MUZZLE * exp(-dot(mq, mq));
+  g.x += hm * (-2.0 * mq.x / 0.32);
+  g.y += hm * (-2.0 * max(mq.y, 0.0) / 0.18);
+  vec3 nu = u - vec3(g * front, 0.0);
+  // Cheek planes: flatter lateral tilt over the cheeks.
+  float cheek = smoothstep(0.1, 0.45, abs(u.x)) * (1.0 - smoothstep(0.6, 0.9, abs(u.x)))
+              * smoothstep(-0.75, -0.5, u.y) * (1.0 - smoothstep(0.1, 0.25, u.y)) * front;
+  nu.x = mix(nu.x, sign(u.x) * CHEEK_PLANE, 0.7 * cheek);
+  nu.y = mix(nu.y, max(nu.y, -0.05), 0.7 * cheek);   // cheek / jaw planes stay upright
+  return normalize(uHoodRot * (nu / uHoodRadii));
+}
+
+// Thin line strength (0..1) of the face web at p.
+float webLines(vec2 p) {
+  vec2 d = p - uWeb.xy;
+  vec2 ax = uWeb.zw;
+  vec2 q = vec2(dot(d, ax), dot(d, vec2(-ax.y, ax.x))) / uWebScale.x;
+  q.x /= uWebScale.y;
+  float r = length(q);
+  float range = smoothstep(WEB_R_MIN, WEB_R_MIN + 0.1, r) * (1.0 - smoothstep(WEB_R_MAX - 0.2, WEB_R_MAX, r));
+  float line = 0.0;
+  for (int i = 0; i < 9; i++) {
+    float a = WEB_A0 + float(i) * WEB_STEP;
+    vec2 dir = vec2(cos(a), sin(a));
+    float f = q.x * dir.y - q.y * dir.x;
+    float dpx = abs(f) / max(length(vec2(dFdx(f), dFdy(f))), 1e-6);
+    line = max(line, (1.0 - smoothstep(WEB_HALF_W - 0.5, WEB_HALF_W + 0.5, dpx)) * step(0.0, dot(q, dir)));
+  }
+  // Concentric arcs across the fan (200..340 deg: below the eye line, beyond +-20 deg).
+  float fan = smoothstep(0.30, 0.36, -q.y / max(r, 1e-4));
+  for (int k = 0; k < 4; k++) {
+    float rk = k == 0 ? 0.6 : (k == 1 ? 1.0 : (k == 2 ? 1.5 : 2.0));
+    float f = r - rk;
+    float dpx = abs(f) / max(length(vec2(dFdx(f), dFdy(f))), 1e-6);
+    line = max(line, (1.0 - smoothstep(WEB_HALF_W - 0.5, WEB_HALF_W + 0.5, dpx)) * fan);
+  }
+  return line * range;
+}
+
 void main() {
   vec2 uv = vUv;
   vec2 px = gl_FragCoord.xy;
@@ -205,6 +340,26 @@ void main() {
   vec3 paperC = mix(uCoal, uPaper, u);
   vec3 printed = htPrint(inkC, paperC, target.g, px, uCell);
   vec3 color = mix(uBlack, printed, lit);
+
+  // --- Mask hood over the whole head: no camera detail, synthetic fabric relief, faint web. ---
+  if (uHoodValid != 0) {
+    // Evaluated in uniform control flow (derivatives inside), blended by the coverage.
+    float hood = hoodCoverage(px);
+    {
+      vec3 hn = hoodNormal(px);
+      float th = clamp(uLightGain * dot(hn, uLightDir) + HOOD_BIAS, 0.0, 1.0);
+      float haa = max(fwidth(th) * HOOD_SOFT, 1e-4);
+      float hlit = smoothstep(uTerminator - haa, uTerminator + haa, th);
+      float hu = clamp((th - uTerminator) / HOOD_SPAN, 0.0, 1.0);
+      vec3 hTarget = mix(uCoal, uSteel, hu);
+      vec3 hPrinted = htPrint(mix(uBlack, uCoal, hu), mix(uCoal, uSilver, hu), hTarget.g, px, uCell);
+      vec3 hoodCol = mix(uBlack, hPrinted, hlit);
+      float web = webLines(px);
+      // Graphite lines across the lit halftone, steel lines faint on the black.
+      hoodCol = mix(hoodCol, mix(uSteel, uGraphite, hlit), web * mix(WEB_ALPHA_DARK, WEB_ALPHA_LIT, hlit));
+      color = mix(color, hoodCol, hood);
+    }
+  }
 
   // --- Black leather gloves inside the tracked hand regions. ---
   if (uHandCount > 0) {

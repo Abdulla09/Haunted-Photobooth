@@ -32,8 +32,8 @@ export const COLLAR = {
   /** Neck-base ellipse the collar stands on (half extents, cm). */
   radiusX: 10.5,
   radiusZ: 10.5,
-  /** Half-angle of the front opening, measured from the front. */
-  openDeg: 35,
+  /** Half-angle of the front opening, measured from the front (wide enough that the front points stay beside the jaw, off the cheeks). */
+  openDeg: 70,
   /** Profile length at the back and at the front points. */
   heightBack: 26,
   heightFront: 13,
