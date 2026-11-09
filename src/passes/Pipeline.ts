@@ -30,6 +30,7 @@ export class Pipeline {
   private readonly shatter: ShatterPass;
   private lastTwos: number | null = null;
   private lastMode: Mode | null = null;
+  private lastBackgroundEffect: boolean | null = null;
 
   /** Generates a fresh wedge layout for a new transition. */
   beginShatter(seed: number): void {
@@ -39,7 +40,8 @@ export class Pipeline {
   constructor() {
     // Normal: feed straight to the default framebuffer.
     const normalFeed = new FeedPass(() => null);
-    // Noir scene: opaque room, then the figure, into the monster target; grade into the grade target.
+    // Noir scene: opaque room (noir look, or the plain mirrored camera image when the
+    // background effect is off), then the figure, into the monster target; grade into the grade target.
     const background = new NoirBackgroundPass((f) => f.targets.monster);
     const figure = new NoirFigurePass((f) => f.targets.monster);
     // 3D popped collar behind the head (needs a tracked face; anchored to the shoulders when posed).
@@ -78,6 +80,10 @@ export class Pipeline {
     if (frame.mode !== this.lastMode) {
       this.lastMode = frame.mode;
       this.lastTwos = null; // re-render immediately on entering a mode
+    }
+    if (frame.backgroundEffect !== this.lastBackgroundEffect) {
+      this.lastBackgroundEffect = frame.backgroundEffect;
+      this.lastTwos = null; // show the toggled background right away
     }
     if (frame.mode !== 'normal' && shouldRenderTwos(this.lastTwos, frame.nowMs)) {
       this.lastTwos = twosIndex(frame.nowMs);

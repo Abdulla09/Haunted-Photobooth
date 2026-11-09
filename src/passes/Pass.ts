@@ -19,6 +19,12 @@ export interface FrameState {
   /** 12 fps frame index (twosIndex(nowMs)); seeds the film grade. */
   twos: number;
   mode: Mode;
+  /**
+   * Monster_Mode background: true = the noir room (defocused, crushed, bloom,
+   * haze, halftone); false = the plain mirrored camera image (the grade still
+   * runs over it). The figure drops its hood backfill when false.
+   */
+  backgroundEffect: boolean;
   burstStartMs: number | null;
   size: { w: number; h: number };
   textures: { video: WebGLTexture; mask: WebGLTexture };

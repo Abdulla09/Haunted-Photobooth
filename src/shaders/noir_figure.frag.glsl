@@ -64,6 +64,7 @@ uniform vec4 uHoodBox;         // min xy, max xy (expanded hood)
 uniform vec3 uHoodShape;       // face height px, unit face up (xy)
 uniform vec4 uHoodParams;      // expand, chin expand, up shift, feather (face heights)
 uniform vec2 uHoodFill;        // backfill growth, backfill down shift (face heights)
+uniform float uBackfill;       // 1 = draw the black backfill (noir background), 0 = none (plain room)
 uniform vec2 uHoodCenter;      // ellipsoid centre
 uniform vec3 uHoodRadii;       // ellipsoid radii px (model x, y, z)
 uniform mat3 uHoodRot;         // model -> view rotation
@@ -256,7 +257,8 @@ vec3 hoodCoverage(vec2 p) {
   float d = smin(d1, d2, HOOD_UNION_K * H);
   float d3 = sdOval(p + up * (uHoodFill.y * H)) - uHoodParams.x * H;
   float df = smin(d, d3, HOOD_UNION_K * H) - uHoodFill.x * H;
-  float f = 0.5 * uHoodParams.w * H;
+  // Feathered over the black backfill; a crisp ~1 px edge over the plain room (no soft dark halo).
+  float f = mix(1.0, 0.5 * uHoodParams.w * H, uBackfill);
   return vec3(1.0 - smoothstep(-f, f, d), 1.0 - smoothstep(-f, f, df), yl);
 }
 
@@ -477,7 +479,8 @@ void main() {
   // Hands in front of the face stay gloves.
   float hoodA = hood * (1.0 - gloveA);
   float outFade = 1.0 - smoothstep(HOOD_OUT_TOP.x, HOOD_OUT_TOP.y, hoodY);
-  fill *= outFade;
+  fill *= outFade * uBackfill;
+  float hoodOut = hoodA * outFade; // hood coverage outside the person mask
 
   if (!seg) {
     outColor = vec4(mix(color, hoodCol, hoodA), 1.0); // full frame, no rim
@@ -494,7 +497,7 @@ void main() {
   float gLen = length(grad);
   float sd = gLen > 1e-4 ? (m - 0.5) / gLen : (m > 0.5 ? 1e3 : -1e3);
   float cover = clamp(0.5 + sd, 0.0, 1.0);
-  if (cover <= 0.0 && fill <= 0.0) {
+  if (cover <= 0.0 && fill <= 0.0 && hoodOut <= 0.0) {
     outColor = vec4(0.0);
     return;
   }
@@ -513,6 +516,6 @@ void main() {
   // Premultiplied figure, black backfill behind it, then the hood on top.
   vec4 res = vec4(color * cover, cover);
   res += (1.0 - res.a) * fill * vec4(uBlack, 1.0);
-  res = mix(res, vec4(hoodCol, 1.0), hoodA * max(cover, outFade));
+  res = mix(res, vec4(hoodCol, 1.0), max(hoodA * cover, hoodOut));
   outColor = res;
 }

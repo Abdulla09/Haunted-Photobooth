@@ -23,6 +23,8 @@ import { timeline } from '../shatter/timeline'
 import { DebugOverlay } from '../ui/DebugOverlay'
 import { Hints } from '../ui/Hints'
 import { RecordButton } from '../ui/RecordButton'
+import { BackgroundToggle } from '../ui/BackgroundToggle'
+import { browserStorage, loadBackgroundEffect, saveBackgroundEffect } from '../ui/backgroundPref'
 import { PermissionScreen } from '../ui/PermissionScreen'
 import { WebGLMissingScreen } from '../ui/WebGLMissingScreen'
 import { CONFIG } from './config'
@@ -95,6 +97,9 @@ export class App {
   /** Fresh hand landmarks for the glove material (up to two hands). */
   private readonly hands = createHandsState()
   private lastFrameMs = 0
+  /** Monster_Mode noir background (off = plain room); persisted in localStorage. */
+  private backgroundEffect = loadBackgroundEffect(browserStorage())
+  private bgToggle: BackgroundToggle | null = null
 
   private readonly onResize = (): void => this.layoutCss()
   private readonly onPageHide = (): void => this.dispose()
@@ -126,7 +131,9 @@ export class App {
     })
     this.debug = new DebugOverlay(this.overlays, this.canvas)
     this.recorder = new Recorder(this.canvas)
-    new RecordButton(byId('record'), this.recorder)
+    const recordButton = new RecordButton(byId('record'), this.recorder)
+    this.bgToggle = new BackgroundToggle(this.backgroundEffect, () => this.setBackgroundEffect(!this.backgroundEffect))
+    recordButton.addControl(this.bgToggle.button)
 
     this.permission = new PermissionScreen(
       this.screens,
@@ -176,7 +183,16 @@ export class App {
       }
     } else if (e.code === 'KeyD' && !e.repeat) {
       this.debug?.toggle()
+    } else if (e.code === 'KeyB' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      this.setBackgroundEffect(!this.backgroundEffect)
     }
+  }
+
+  /** Turns the Monster_Mode background effect on or off (takes effect on the next frame). */
+  setBackgroundEffect(on: boolean): void {
+    this.backgroundEffect = on
+    saveBackgroundEffect(browserStorage(), on)
+    this.bgToggle?.set(on)
   }
 
   /** Recomputes only the CSS rectangle; the canvas resolution is untouched. */
@@ -271,6 +287,7 @@ export class App {
       stepTimeSec: tick.stepTimeSec,
       twos: twosIndex(nowMs),
       mode: this.mode.state,
+      backgroundEffect: this.backgroundEffect,
       burstStartMs: this.mode.burstStartMs,
       size: { w: this.canvasW, h: this.canvasH },
       textures: { video: this.videoTex, mask: this.maskTex },

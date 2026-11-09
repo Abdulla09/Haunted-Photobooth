@@ -265,6 +265,8 @@ export class NoirFigurePass implements RenderPass {
       p.setFloat('uHoodShape', [hf.faceH, hf.up[0], hf.up[1]]);
       p.setFloat('uHoodParams', [HOOD.expand, HOOD.expandChin, HOOD.up, HOOD.feather]);
       p.setFloat('uHoodFill', [HOOD.fill, HOOD.fillDown]);
+      // The black backfill only suits the crushed noir room; over the plain room it reads as a blob.
+      p.setFloat('uBackfill', frame.backgroundEffect ? 1 : 0);
       p.setFloat('uHoodCenter', [hf.center[0], hf.center[1]]);
       p.setFloat('uHoodRadii', [hf.radii[0], hf.radii[1], hf.radii[2]]);
       gl.uniformMatrix3fv(p.loc('uHoodRot'), false, hf.rot);

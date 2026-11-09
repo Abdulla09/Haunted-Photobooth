@@ -11,6 +11,7 @@ import lumFrag from '../shaders/bglum.frag.glsl?raw';
 import blurFrag from '../shaders/blur9.frag.glsl?raw';
 import halftoneSrc from '../shaders/halftone.glsl?raw';
 import bgFrag from '../shaders/noir_bg.frag.glsl?raw';
+import feedFrag from '../shaders/feed.frag.glsl?raw';
 import { halftoneCellPx } from './noirMath.ts';
 import type { FrameState, RenderPass } from './Pass.ts';
 
@@ -23,6 +24,7 @@ const WIDE_RADIUS = 0.03;
  * Spider-Noir room: mirrored luminance at 1/4 res + separable blur9, a second
  * wider blur at 1/8 res, then noir_bg.frag.glsl crushes it to near black with
  * soft light-source bloom, thin haze and a light halftone. Opaque output.
+ * With frame.backgroundEffect off it only copies the mirrored camera image.
  */
 export class NoirBackgroundPass implements RenderPass {
   readonly name = 'noir-background';
@@ -30,6 +32,7 @@ export class NoirBackgroundPass implements RenderPass {
   private lum!: Program;
   private blur!: Program;
   private bg!: Program;
+  private feed!: Program;
   private quad!: Quad;
   private qA: Target | null = null;
   private qB: Target | null = null;
@@ -47,6 +50,7 @@ export class NoirBackgroundPass implements RenderPass {
     this.lum = new Program(gl, vert, lumFrag, 'bglum');
     this.blur = new Program(gl, vert, blurFrag, 'blur9');
     this.bg = new Program(gl, vert, withIncludes(bgFrag, halftoneSrc), 'noir_bg');
+    this.feed = new Program(gl, vert, feedFrag, 'feed');
     this.quad = new Quad(gl);
   }
 
@@ -55,6 +59,10 @@ export class NoirBackgroundPass implements RenderPass {
   }
 
   render(frame: FrameState): void {
+    if (!frame.backgroundEffect) {
+      this.renderPlainRoom(frame);
+      return;
+    }
     const gl = this.ctx.gl;
     const { w, h } = frame.size;
     this.qA = ensureTarget(gl, this.qA, w / 4, h / 4);
@@ -102,6 +110,18 @@ export class NoirBackgroundPass implements RenderPass {
     gl.bindTexture(gl.TEXTURE_2D, null);
   }
 
+  /** Effect off: the sharp mirrored camera image, no blur work. */
+  private renderPlainRoom(frame: FrameState): void {
+    const gl = this.ctx.gl;
+    GlState.begin(gl, this.pickTarget(frame), 'off', frame.size);
+    this.feed.use();
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, frame.textures.video);
+    this.feed.setInt('uVideo', 0);
+    this.quad.draw();
+    gl.bindTexture(gl.TEXTURE_2D, null);
+  }
+
   resize(_w: number, _h: number): void {}
 
   dispose(): void {
@@ -112,6 +132,7 @@ export class NoirBackgroundPass implements RenderPass {
     this.lum.dispose();
     this.blur.dispose();
     this.bg.dispose();
+    this.feed.dispose();
     this.quad.dispose();
   }
 }

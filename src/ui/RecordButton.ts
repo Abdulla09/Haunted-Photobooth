@@ -68,6 +68,11 @@ export class RecordButton {
     this.render(recorder.state);
   }
 
+  /** Adds another control to the top-right column, directly below the record button. */
+  addControl(el: HTMLElement): void {
+    this.message.before(el);
+  }
+
   private render(s: RecorderState): void {
     const b = this.button;
     const recording = s.status === 'recording';

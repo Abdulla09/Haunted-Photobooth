@@ -231,6 +231,69 @@ body {
   to { stroke-dashoffset: var(--ring-c, 163); }
 }
 
+/* Background effect toggle: same round charcoal button, below the record button */
+.bg-toggle {
+  width: 56px;
+  height: 56px;
+  margin-top: 4px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  background: #2b2b2f;
+  border: 2px solid #55565c;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.bg-toggle:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+
+.bg-toggle-icon {
+  width: 100%;
+  height: 100%;
+}
+
+.bg-glyph {
+  fill: none;
+  stroke: #ececea;
+  stroke-width: 3.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.bg-glyph-fill {
+  fill: #ececea;
+}
+
+.bg-slash,
+.bg-slash-under {
+  stroke-linecap: round;
+  display: none;
+}
+
+.bg-slash {
+  stroke: #ececea;
+  stroke-width: 3.5;
+}
+
+/* Charcoal gap either side of the slash so it reads over the glyph. */
+.bg-slash-under {
+  stroke: #2b2b2f;
+  stroke-width: 9;
+}
+
+.bg-toggle.off .bg-slash,
+.bg-toggle.off .bg-slash-under {
+  display: inline;
+}
+
+.bg-toggle.off .bg-glyph,
+.bg-toggle.off .bg-glyph-fill {
+  opacity: 0.7;
+}
+
 .record-message {
   max-width: 260px;
   font-size: 13px;
