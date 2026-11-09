@@ -3,8 +3,8 @@ body {
   margin: 0;
   width: 100%;
   height: 100%;
-  background: #0d0820;
-  color: #e8e8e8;
+  background: #0e0e10;
+  color: #ececea;
   font-family: system-ui, sans-serif;
   overflow: hidden;
 }
@@ -15,7 +15,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #0d0820;
+  background: #0e0e10;
 }
 
 /* Contain-fit: the canvas keeps its aspect ratio inside the viewport. */
@@ -26,7 +26,7 @@ body {
   width: auto;
   height: auto;
   object-fit: contain;
-  background: #0d0820;
+  background: #0e0e10;
 }
 
 #overlays,
@@ -62,8 +62,8 @@ body {
   gap: 12px;
   padding: 24px;
   text-align: center;
-  background: #0d0820;
-  color: #b8a8ff;
+  background: #0e0e10;
+  color: #ececea;
   pointer-events: auto;
 }
 
@@ -74,7 +74,7 @@ body {
 .screen h1 {
   margin: 0;
   font-size: 28px;
-  color: #8cffc1;
+  color: #ffffff;
 }
 
 .screen p {
@@ -94,10 +94,15 @@ body {
   font: inherit;
   font-weight: 600;
   color: #ffffff;
-  background: #5b3fc4;
-  border: 2px solid #b8a8ff;
+  background: #2b2b2f;
+  border: 2px solid #c9cacd;
   border-radius: 4px;
   cursor: pointer;
+}
+
+.screen button:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
 }
 
 .screen button:disabled {
@@ -105,9 +110,9 @@ body {
   cursor: default;
 }
 
-/* Hints: ghost mint icons, pulsing, icon only */
+/* Hints: bone icons with a soft charcoal shadow, pulsing, icon only */
 #hint {
-  color: #8cffc1;
+  color: #ececea;
   line-height: 0;
 }
 
@@ -115,7 +120,7 @@ body {
   width: 48px;
   height: 48px;
   fill: currentColor;
-  filter: drop-shadow(0 0 6px #2e8c6a);
+  filter: drop-shadow(0 1px 1px #2b2b2f) drop-shadow(0 0 6px rgba(43, 43, 47, 0.85));
   animation: hint-pulse 1.4s ease-in-out infinite;
 }
 
@@ -154,8 +159,8 @@ body {
   margin: 0;
   padding: 6px 8px;
   font: 12px/1.4 ui-monospace, monospace;
-  color: #8cffc1;
-  background: rgba(13, 8, 32, 0.7);
+  color: #c9cacd;
+  background: rgba(14, 14, 16, 0.7);
   pointer-events: none;
 }
 
@@ -177,14 +182,14 @@ body {
   padding: 0;
   display: grid;
   place-items: center;
-  background: #0d0820;
-  border: 2px solid #5b3fc4;
+  background: #2b2b2f;
+  border: 2px solid #55565c;
   border-radius: 50%;
   cursor: pointer;
 }
 
 .record-button:focus-visible {
-  outline: 2px solid #b8a8ff;
+  outline: 2px solid #ffffff;
   outline-offset: 2px;
 }
 
@@ -199,13 +204,13 @@ body {
 
 .record-track {
   fill: none;
-  stroke: #1e1450;
+  stroke: #8e8f94;
   stroke-width: 5;
 }
 
 .record-ring {
   fill: none;
-  stroke: #8cffc1;
+  stroke: #ffffff;
   stroke-width: 5;
   stroke-linecap: round;
   stroke-dashoffset: 0;
@@ -229,7 +234,7 @@ body {
 .record-message {
   max-width: 260px;
   font-size: 13px;
-  color: #b8a8ff;
+  color: #c9cacd;
   text-align: right;
 }
 

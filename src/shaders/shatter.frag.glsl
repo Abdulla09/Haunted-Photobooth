@@ -15,13 +15,13 @@ uniform float uSpin[WEDGES];
 uniform float uOrder[WEDGES];  // wedge indices, topmost first
 uniform float uCrack;          // 0..1
 uniform float uSeparate;       // 0..1
+uniform vec3 uLight;           // palette light #FFFFFF: crack glow and edge line
+uniform vec3 uBone;            // palette bone #ECECEA: crack core
 
 in vec2 vUv;
 out vec4 outColor;
 
 const float PI = 3.14159265358979;
-const vec3 MINT = vec3(0.5490, 1.0, 0.7569);    // #8CFFC1
-const vec3 MINT_WHITE = vec3(0.86, 1.0, 0.93); // mint-tinted white
 
 float hash11(float n) { return fract(sin(n * 127.1) * 43758.5453); }
 
@@ -105,12 +105,12 @@ void main() {
       float edge = clamp(edgeAt(q, uBoundaries[i]) + edgeAt(q, uBoundaries[i + 1]), 0.0, 1.0) * fade;
       glow = mix(glow, 0.0, s);
       core = mix(core, 0.0, s);
-      col = mix(col, MINT, glow * 0.85);
-      col = mix(col, MINT_WHITE, core);
-      col = mix(col, mix(MINT, vec3(1.0), 0.5), edge * s);
+      col = mix(col, uLight, glow * 0.85);
+      col = mix(col, uBone, core);
+      col = mix(col, uLight, edge * s);
     } else {
-      col = mix(col, MINT, glow * 0.85);
-      col = mix(col, MINT_WHITE, core);
+      col = mix(col, uLight, glow * 0.85);
+      col = mix(col, uBone, core);
     }
     outColor = vec4(col, 1.0);
     return;

@@ -136,14 +136,14 @@ export class DebugOverlay {
     const lm = f.hand?.landmarks;
     if (lm && lm.length >= 21) {
       ctx.lineWidth = 2;
-      ctx.strokeStyle = PALETTE_HEX.toxicGreen;
+      ctx.strokeStyle = PALETTE_HEX.mist;
       ctx.beginPath();
       for (const [a, b] of HAND_CONNECTIONS) {
         ctx.moveTo((1 - lm[a].x) * w, lm[a].y * h);
         ctx.lineTo((1 - lm[b].x) * w, lm[b].y * h);
       }
       ctx.stroke();
-      ctx.fillStyle = PALETTE_HEX.pumpkinOrange;
+      ctx.fillStyle = PALETTE_HEX.light;
       for (const p of lm) {
         ctx.beginPath();
         ctx.arc((1 - p.x) * w, p.y * h, 3, 0, Math.PI * 2);
@@ -166,13 +166,13 @@ export class DebugOverlay {
     ctx.lineWidth = 2;
     ctx.strokeStyle = PALETTE_HEX.bone;
     ctx.strokeRect(-side / 2, -side / 2, side, side);
-    ctx.strokeStyle = PALETTE_HEX.pumpkinOrange;
+    ctx.strokeStyle = PALETTE_HEX.light;
     ctx.beginPath();
     ctx.moveTo(-side * 0.6, 0);
     ctx.lineTo(side * 0.6, 0);
     ctx.stroke();
     ctx.restore();
-    ctx.fillStyle = PALETTE_HEX.toxicGreen;
+    ctx.fillStyle = PALETTE_HEX.light;
     ctx.beginPath();
     ctx.arc(cx, cy, 4, 0, Math.PI * 2);
     ctx.fill();
@@ -190,9 +190,10 @@ export class DebugOverlay {
     const d = img.data;
     for (let i = 0; i < mask.data.length; i++) {
       const o = i * 4;
-      d[o] = 255;
-      d[o + 1] = 0;
-      d[o + 2] = 255;
+      // mist #C9CACD
+      d[o] = 0xc9;
+      d[o + 1] = 0xca;
+      d[o + 2] = 0xcd;
       d[o + 3] = mask.data[i] >= 128 ? 255 : 0;
     }
     this.maskCtx.putImageData(img, 0, 0);

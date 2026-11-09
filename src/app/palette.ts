@@ -15,9 +15,6 @@ export const PALETTE_HEX = {
   bone: '#ECECEA',
   /** Highlights and glow only. */
   light: '#FFFFFF',
-  // Legacy entries still used by the debug overlay.
-  toxicGreen: '#39FF14',
-  pumpkinOrange: '#FF6A00',
 } as const;
 
 export const PALETTE_VEC3 = {
@@ -28,6 +25,4 @@ export const PALETTE_VEC3 = {
   mist: hexToVec3(PALETTE_HEX.mist),
   bone: hexToVec3(PALETTE_HEX.bone),
   light: hexToVec3(PALETTE_HEX.light),
-  toxicGreen: hexToVec3(PALETTE_HEX.toxicGreen),
-  pumpkinOrange: hexToVec3(PALETTE_HEX.pumpkinOrange),
 } as const;
