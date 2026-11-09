@@ -30,15 +30,17 @@ export const COLLAR = {
   segments: 64,
   rows: 8,
   /** Neck-base ellipse the collar stands on (half extents, cm). */
-  radiusX: 9.5,
-  radiusZ: 8,
+  radiusX: 10.5,
+  radiusZ: 10.5,
   /** Half-angle of the front opening, measured from the front. */
   openDeg: 35,
   /** Profile length at the back and at the front points. */
-  heightBack: 11,
-  heightFront: 8,
+  heightBack: 26,
+  heightFront: 13,
+  /** The back height holds out to this fraction of the half arc, so the wall stays tall beside the head. */
+  holdBack: 0.15,
   /** Outward angle of the profile at the top edge (vertical at the base). */
-  flareDeg: 25,
+  flareDeg: 30,
   thickness: 0.6,
   /** Lapel fold: starts at this fraction of the half arc; extra outward fold and forward reach of the top corner (cm). */
   lapelStart: 0.6,
@@ -65,7 +67,7 @@ const norm = (a: V3): V3 => {
 
 /** Profile length at arc position a (|a| = 0 back, 1 front points). */
 export function collarHeight(a: number): number {
-  return mix(COLLAR.heightBack, COLLAR.heightFront, smoothstep(0, 1, Math.abs(a)));
+  return mix(COLLAR.heightBack, COLLAR.heightFront, smoothstep(COLLAR.holdBack, 1, Math.abs(a)));
 }
 
 /** Outer collar surface point at arc position a in [-1, 1] and profile position u in [0, 1]. */
@@ -233,9 +235,9 @@ export function buildNeckProxy(segments = 24): MeshData {
 /** Collar anchoring. Tune here. */
 export const COLLAR_PLACEMENT = {
   /** Fallback neck-base centre in canonical face space (cm) when there is no body pose. */
-  faceOffset: [0, -14, -4] as readonly [number, number, number],
+  faceOffset: [0, -13, -5] as readonly [number, number, number],
   /** Lift from the shoulder-joint midpoint to the neck base (cm, along the rolled up axis). */
-  liftCm: 4,
+  liftCm: 5,
   /** Minimum shoulder visibility to use the pose. */
   minVis: 0.5,
   /** Pose-derived centre farther than this (cm) from the face fallback is rejected (pose / face mismatch). */

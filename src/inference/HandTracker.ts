@@ -1,4 +1,8 @@
 import { FilesetResolver, HandLandmarker } from '@mediapipe/tasks-vision';
+import { primaryHandIndex } from '../gesture/primaryHand.ts';
+
+/** Hands tracked per frame (one glove each). */
+export const NUM_HANDS = 2;
 
 export interface Landmark {
   x: number;
@@ -7,8 +11,14 @@ export interface Landmark {
 }
 
 export interface HandResult {
-  /** Normalized landmarks of the first hand (unmirrored frame), or null when no hand is visible. */
+  /**
+   * Normalized landmarks (unmirrored frame) of the gesture hand, or null when
+   * no hand is visible: the hand with the highest handedness score, ties to
+   * the first result (primaryHandIndex). Gestures use only this hand.
+   */
   landmarks: Landmark[] | null;
+  /** All tracked hands (up to NUM_HANDS), in tracker order; the gloves use these. */
+  hands: Landmark[][];
   /** performance.now()-based timestamp of the sample. */
   timestampMs: number;
 }
@@ -26,7 +36,7 @@ export class HandTracker {
     this.landmarker = await HandLandmarker.createFromOptions(vision, {
       baseOptions: { modelAssetPath: HAND_MODEL_PATH, delegate: 'GPU' },
       runningMode: 'VIDEO',
-      numHands: 1,
+      numHands: NUM_HANDS,
     });
   }
 
@@ -37,9 +47,12 @@ export class HandTracker {
     const ts = nowMs > this.lastVideoTs ? nowMs : this.lastVideoTs + 1;
     this.lastVideoTs = ts;
     const res = this.landmarker.detectForVideo(source, ts);
-    const first = res.landmarks[0];
+    const hands = res.landmarks.slice(0, NUM_HANDS).map((h) => h.map((l) => ({ x: l.x, y: l.y, z: l.z })));
+    const handed = res.handedness ?? res.handednesses ?? [];
+    const primary = primaryHandIndex(hands.length, hands.map((_h, i) => handed[i]?.[0]?.score));
     return {
-      landmarks: first ? first.map((l) => ({ x: l.x, y: l.y, z: l.z })) : null,
+      landmarks: primary >= 0 ? hands[primary] : null,
+      hands,
       timestampMs: nowMs,
     };
   }

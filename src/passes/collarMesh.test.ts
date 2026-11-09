@@ -7,12 +7,13 @@ import {
   COLLAR_PLACEMENT,
   collarHeight,
   CollarSmoother,
+  collarSurface,
   collarTarget,
   createCollarPose,
   MAT_COAT,
   MAT_LINING,
 } from './collarMesh.ts';
-import { FACE_FOVY_RAD, type MeshData } from './fedoraMesh.ts';
+import { FACE_FOVY_RAD, HEAD_PROXY, type MeshData } from './fedoraMesh.ts';
 import { createBodyState } from '../inference/poseMath.ts';
 
 const collar = buildCollar();
@@ -75,13 +76,13 @@ describe('buildCollar', () => {
 
   it('is a closed, consistently oriented solid with outward faces', () => {
     expect(edgeReport(collar)).toEqual({ unpaired: 0, nonManifold: 0, misoriented: 0 });
-    // Roughly a 0.6 cm wall, ~9-10 cm tall, ~45 cm long: a couple of hundred cm^3.
+    // Roughly a 0.6 cm wall, ~13-25 cm tall, ~60 cm long: several hundred cm^3.
     const vol = signedVolume(collar);
-    expect(vol).toBeGreaterThan(150);
-    expect(vol).toBeLessThan(450);
+    expect(vol).toBeGreaterThan(500);
+    expect(vol).toBeLessThan(1100);
   });
 
-  it('is 11 cm tall at the back, ~8 cm at the front points, symmetric, and open at the front', () => {
+  it('is 26 cm tall at the back, 13 cm at the front points, symmetric, and open at the front', () => {
     expect(collarHeight(0)).toBeCloseTo(COLLAR.heightBack, 6);
     expect(collarHeight(1)).toBeCloseTo(COLLAR.heightFront, 6);
     let minX = Infinity, maxX = -Infinity, maxY = -Infinity, minY = Infinity, minZ = Infinity;
@@ -97,13 +98,42 @@ describe('buildCollar', () => {
     }
     expect(Math.abs(maxX + minX)).toBeLessThan(1e-3);
     expect(minY).toBeGreaterThan(-0.7); // base on the shoulders (inner offset may dip a little)
-    expect(maxY).toBeGreaterThan(10);
-    expect(maxY).toBeLessThan(11.2);
-    // Flares outward: wider at the top than the 9.5 cm base half-width.
+    expect(maxY).toBeGreaterThan(23.5);
+    expect(maxY).toBeLessThan(25.5);
+    // Flares outward: wider at the top than the base half-width.
     expect(maxX).toBeGreaterThan(COLLAR.radiusX + 2);
     expect(maxX).toBeLessThan(COLLAR.radiusX + 7);
     // Wraps the back of the neck.
     expect(minZ).toBeLessThan(-COLLAR.radiusZ);
+  });
+
+  it('at the fallback placement, rises behind the head to just under the back brim and stays behind the head proxy', () => {
+    const [ox, oy, oz] = COLLAR_PLACEMENT.faceOffset;
+    const face = (a: number, u: number): [number, number, number] => {
+      const p = collarSurface(a, u);
+      return [p[0] + ox, p[1] + oy, p[2] + oz];
+    };
+    // Canonical face space: chin y ~ -9, forehead top ~ +8, back brim edge ~ +13.
+    const back = face(0, 1);
+    expect(back[1]).toBeGreaterThan(10);
+    expect(back[1]).toBeLessThan(12.5);
+    const side = face(0.5, 1); // beside the ears
+    expect(side[1]).toBeGreaterThan(3.5);
+    expect(side[1]).toBeLessThan(8.5);
+    const tip = face(1, 1); // front points beside the jaw
+    expect(tip[1]).toBeGreaterThan(-3);
+    expect(tip[1]).toBeLessThan(0);
+    expect(Math.abs(tip[0])).toBeGreaterThan(HEAD_PROXY.radii[0] - 1);
+    // The base starts at the shoulders, well below the chin.
+    expect(face(0, 0)[1]).toBeLessThan(-12);
+    // The outer wall never enters the depth-only head ellipsoid.
+    const [cx, cy, cz] = HEAD_PROXY.center, [rx, ry, rz] = HEAD_PROXY.radii;
+    for (let a = -1; a <= 1; a += 0.05) {
+      for (let u = 0; u <= 1; u += 0.05) {
+        const [x, y, z] = face(a, u);
+        expect(((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 + ((z - cz) / rz) ** 2).toBeGreaterThan(1);
+      }
+    }
   });
 });
 

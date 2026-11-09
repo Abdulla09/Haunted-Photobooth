@@ -92,7 +92,7 @@ export class App {
   private readonly bodyTarget = createBodyState()
   private lastPoseVersion = 0
   private lastBodySeenMs = -Infinity
-  /** Fresh hand landmarks for the glove material (the tracker reports one hand). */
+  /** Fresh hand landmarks for the glove material (up to two hands). */
   private readonly hands = createHandsState()
   private lastFrameMs = 0
 
@@ -233,7 +233,10 @@ export class App {
         ? hand.value.landmarks
         : null
     this.gestureClass = lm ? classify(lm) : 'other'
-    this.hands.count = mirrorHandPoints(lm, this.hands, 0) ? 1 : 0
+    // Gloves: every tracked hand (gestures use only `lm`, the primary hand).
+    let gloves = 0
+    if (lm) for (const h of hand.value?.hands ?? []) if (mirrorHandPoints(h, this.hands, gloves)) gloves++
+    this.hands.count = gloves
     const event = this.gestures.update(lm, nowMs, this.mode.state)
     if (event && !this.mode.dispatch(event, nowMs)) this.gestures.rearm()
 
