@@ -70,6 +70,11 @@ export class ShatterPass implements RenderPass {
     this.setArray('uSpin', w.spin);
     this.setArray('uOrder', this.order);
     this.quad.draw();
+
+    // Back to the baseline: unbind both units and leave TEXTURE0 active.
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, null);
   }
 
   private setArray(name: string, v: ArrayLike<number>): void {

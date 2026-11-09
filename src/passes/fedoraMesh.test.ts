@@ -98,26 +98,28 @@ describe('buildFedora', () => {
 
   it('is a closed, consistently oriented shell with outward faces (after welding coincident part seams)', () => {
     expect(edgeReport(hat)).toEqual({ unpaired: 0, nonManifold: 0, misoriented: 0 });
-    // Roughly a 19 x 22 x 12 cm tapered oval crown plus the brim: well over 2 litres.
-    expect(signedVolume(hat)).toBeGreaterThan(2000);
+    // Roughly a 17.6 x 20.6 x 11 cm tapered, creased oval crown plus the brim: well over 1.5 litres.
+    expect(signedVolume(hat)).toBeGreaterThan(1500);
   });
 
   it('has plausible bounds in hat space', () => {
     const { min, max } = bounds(hat.positions);
     const width = max[0] - min[0];
-    expect(width).toBeGreaterThanOrEqual(30);
-    expect(width).toBeLessThanOrEqual(40);
-    expect(max[2] - min[2]).toBeGreaterThan(30);
+    // Brim total ~1.5x the head width plus the crown at about the head width (with hair).
+    expect(width).toBeGreaterThanOrEqual(24);
+    expect(width).toBeLessThanOrEqual(30);
+    expect(max[2] - min[2]).toBeGreaterThan(24);
+    expect(max[2] - min[2]).toBeLessThan(32);
     expect(Math.abs(max[0] + min[0])).toBeLessThan(1e-3); // symmetric about x = 0
     expect(max[1]).toBeGreaterThan(10); // crown top
-    expect(max[1]).toBeLessThan(13);
-    expect(min[1]).toBeLessThan(-2); // front brim snapped down
+    expect(max[1]).toBeLessThan(12);
+    expect(min[1]).toBeLessThan(-1.2); // front brim snapped down
   });
 
   it('snaps the brim down at the front and turns it up at the back and sides', () => {
-    expect(brimEdgePoint(0)[1]).toBeLessThan(-2);
-    expect(brimEdgePoint(Math.PI)[1]).toBeGreaterThan(0.8);
-    expect(brimEdgePoint(Math.PI / 2)[1]).toBeGreaterThan(0.8);
+    expect(brimEdgePoint(0)[1]).toBeLessThan(-1.2);
+    expect(brimEdgePoint(Math.PI)[1]).toBeGreaterThan(0.5);
+    expect(brimEdgePoint(Math.PI / 2)[1]).toBeGreaterThan(0.5);
   });
 
   it('band vertices sit within the band height', () => {
@@ -125,7 +127,7 @@ describe('buildFedora', () => {
       if (hat.materials[v] !== MAT_BAND) continue;
       const y = hat.positions[v * 3 + 1];
       expect(y).toBeGreaterThan(-0.1);
-      expect(y).toBeLessThan(3.6);
+      expect(y).toBeLessThan(2.6); // ~2.5 cm band
     }
   });
 });
@@ -168,9 +170,10 @@ describe('placement and projection', () => {
     };
     const front = apply(brimEdgePoint(0));
     const back = apply(brimEdgePoint(Math.PI));
-    expect(front[1]).toBeGreaterThan(3); // above the eyes
-    expect(front[1]).toBeLessThan(8); // below the forehead top (landmark 10, y = 8)
-    expect(front[2]).toBeGreaterThan(8); // in front of the face
+    expect(front[1]).toBeGreaterThan(3.5); // on top of the goggle frames, not over the lenses
+    expect(front[1]).toBeLessThan(6); // seated low: well below the forehead top (landmark 10, y = 8)
+    expect(front[2]).toBeGreaterThan(6); // in front of the face
+    expect(front[2]).toBeLessThan(11);
     expect(back[1]).toBeGreaterThan(10);
     expect(back[2]).toBeLessThan(-12);
   });
@@ -179,7 +182,7 @@ describe('placement and projection', () => {
     fc.assert(
       fc.property(fc.double({ min: -0.6, max: 0.6, noNaN: true }), fc.double({ min: -0.4, max: 0.4, noNaN: true }), (yaw, pitch) => {
         const face = faceMatrix(yaw, pitch);
-        const top = project(face, [0, 12, 0]);
+        const top = project(face, [0, 11, 0]);
         const base = project(face, [0, 0, 0]);
         for (const q of [top, base]) {
           expect(q[0]).toBeGreaterThan(0);

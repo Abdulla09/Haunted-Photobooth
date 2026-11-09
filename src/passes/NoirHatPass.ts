@@ -35,7 +35,7 @@ const TERMINATOR = 0.15;
 const MSAA_SAMPLES = 4;
 /** Brim shadow on the face: edge points at +-this angle from the front, band depth, strength. */
 const SHADOW_THETA_RAD = (28 * Math.PI) / 180;
-const SHADOW_DEPTH_CM = 3.0;
+const SHADOW_DEPTH_CM = 2.0;
 const SHADOW_ALPHA = 0.4;
 
 function normalize3(v: [number, number, number]): [number, number, number] {

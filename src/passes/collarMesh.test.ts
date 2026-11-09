@@ -82,7 +82,7 @@ describe('buildCollar', () => {
     expect(vol).toBeLessThan(1100);
   });
 
-  it('is 26 cm tall at the back, 13 cm at the front points, symmetric, and open at the front', () => {
+  it('is tall at the back, shorter at the front points, symmetric, open at the front, and flares into wings', () => {
     expect(collarHeight(0)).toBeCloseTo(COLLAR.heightBack, 6);
     expect(collarHeight(1)).toBeCloseTo(COLLAR.heightFront, 6);
     let minX = Infinity, maxX = -Infinity, maxY = -Infinity, minY = Infinity, minZ = Infinity;
@@ -100,9 +100,9 @@ describe('buildCollar', () => {
     expect(minY).toBeGreaterThan(-0.7); // base on the shoulders (inner offset may dip a little)
     expect(maxY).toBeGreaterThan(23.5);
     expect(maxY).toBeLessThan(25.5);
-    // Flares outward: wider at the top than the base half-width.
-    expect(maxX).toBeGreaterThan(COLLAR.radiusX + 2);
-    expect(maxX).toBeLessThan(COLLAR.radiusX + 7);
+    // Wings: the top edge flares far out beyond the base half-width.
+    expect(maxX).toBeGreaterThan(COLLAR.radiusX + 6);
+    expect(maxX).toBeLessThan(21);
     // Wraps the back of the neck.
     expect(minZ).toBeLessThan(-COLLAR.radiusZ);
   });
@@ -117,13 +117,20 @@ describe('buildCollar', () => {
     const back = face(0, 1);
     expect(back[1]).toBeGreaterThan(10);
     expect(back[1]).toBeLessThan(12.5);
-    const side = face(0.5, 1); // beside the ears
+    const side = face(0.5, 1); // beside the ears, already flaring out
     expect(side[1]).toBeGreaterThan(3.5);
     expect(side[1]).toBeLessThan(8.5);
-    const tip = face(1, 1); // front points beside the jaw
-    expect(tip[1]).toBeGreaterThan(-3);
-    expect(tip[1]).toBeLessThan(0);
-    expect(Math.abs(tip[0])).toBeGreaterThan(HEAD_PROXY.radii[0] - 1);
+    expect(Math.abs(side[0])).toBeGreaterThan(HEAD_PROXY.radii[0] + 3);
+    // Wing tips: out to ~1.0-1.3 face widths (~15 cm) from the face centre, at goggle / cheek height.
+    const tip = face(1, 1);
+    expect(tip[1]).toBeGreaterThan(-1);
+    expect(tip[1]).toBeLessThan(4);
+    expect(Math.abs(tip[0])).toBeGreaterThan(15);
+    expect(Math.abs(tip[0])).toBeLessThan(20);
+    // The tip is a sharp point: it reaches further out than the top edge just behind it.
+    expect(Math.abs(tip[0])).toBeGreaterThan(Math.abs(face(0.9, 1)[0]) + 0.5);
+    // Front points sit beside the jaw (base of the front edge), not in front of it.
+    expect(Math.abs(face(1, 0)[0])).toBeGreaterThan(HEAD_PROXY.radii[0]);
     // The base starts at the shoulders, well below the chin.
     expect(face(0, 0)[1]).toBeLessThan(-12);
     // The outer wall never enters the depth-only head ellipsoid.
@@ -134,6 +141,14 @@ describe('buildCollar', () => {
         expect(((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 + ((z - cz) / rz) ** 2).toBeGreaterThan(1);
       }
     }
+  });
+
+  it('never comes in front of the face: every vertex is behind the cheek plane (z <= 0) at the fallback placement', () => {
+    const oz = COLLAR_PLACEMENT.faceOffset[2];
+    const p = collar.positions;
+    let maxZ = -Infinity;
+    for (let i = 2; i < p.length; i += 3) maxZ = Math.max(maxZ, p[i] + oz);
+    expect(maxZ).toBeLessThanOrEqual(0);
   });
 });
 

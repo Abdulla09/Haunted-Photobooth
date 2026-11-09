@@ -20,46 +20,55 @@ export type V3 = [number, number, number];
 
 /** Hat -> canonical face space: T(offset) * Rx(tilt, + = front down) * scale. Tune here. */
 export const HAT_PLACEMENT = {
-  /** Crown base centre (brim top) in face space, cm. Landmark 10 (forehead top) is at about y = +8. */
-  offset: [0, 9.5, -2.5] as readonly [number, number, number],
+  /**
+   * Crown base centre (brim top) in face space, cm. Landmark 10 (forehead top) is at about y = +8.
+   * Seated low and back on the head so the front brim edge rests on top of the goggle frames.
+   */
+  offset: [0, 8.1, -5] as readonly [number, number, number],
   /** Forward tilt in degrees: the front brim drops over the brow. */
   tiltDeg: 8,
   scale: 1,
 };
 
+/**
+ * Proportions follow the Spider-Noir close-up: crown about the head width
+ * including the hair (canonical temple-to-temple is ~15 cm; the crown sits
+ * behind the face, so it projects smaller), brim total width ~1.5x the
+ * head on screen, crown ~0.45 face heights above the band, narrow brim.
+ */
 export const FEDORA = {
   /** Ring resolution around the oval. */
   segments: 72,
-  /** Crown half extents at the band (19 x 22 cm). */
-  halfWidth: 9.5,
-  halfDepth: 11,
+  /** Crown half extents at the band (17.6 x 20.6 cm: head plus hair). */
+  halfWidth: 8.8,
+  halfDepth: 10.3,
   /** Crown height above the brim, before the crease. */
-  crownHeight: 12,
+  crownHeight: 11,
   /** Crown cross-section scale at the top. */
-  topScale: 0.85,
+  topScale: 0.86,
   /** Slight dome of the top before the crease. */
-  topDome: 0.4,
+  topDome: 0.3,
   /** Shoulder rounding: height (cm) and inset (oval-scale units). */
-  shoulderHeight: 2.0,
+  shoulderHeight: 1.6,
   shoulderInset: 0.2,
   /** Centre crease (front-to-back groove): depth at the front / back, gaussian sigma across x. */
-  creaseFront: 3.2,
-  creaseBack: 2.0,
-  creaseSigma: 2.4,
+  creaseFront: 2.5,
+  creaseBack: 1.6,
+  creaseSigma: 1.9,
   /** Front pinches: inward depth, angle from the front, angular sigma. */
-  pinchDepth: 1.8,
+  pinchDepth: 1.4,
   pinchAngleDeg: 38,
   pinchSigmaDeg: 22,
   /** Band: height above the brim and outward offset from the crown. */
-  bandHeight: 3.5,
-  bandOffset: 0.3,
+  bandHeight: 2.5,
+  bandOffset: 0.25,
   /** Brim width from the crown base along the oval normal: front/back and sides. */
-  brimFront: 6.0,
-  brimSide: 7.0,
-  brimThickness: 0.4,
+  brimFront: 3.6,
+  brimSide: 4.7,
+  brimThickness: 0.35,
   /** Outer edge height relative to the crown base: front snapped down, back/sides up. */
-  brimFrontDrop: 2.5,
-  brimUp: 1.5,
+  brimFrontDrop: 1.4,
+  brimUp: 1.0,
 } as const;
 
 export const MAT_FELT = 0;

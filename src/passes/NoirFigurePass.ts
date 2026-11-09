@@ -42,6 +42,12 @@ const DETAIL_BLUR_RADIUS = 0.02;
 /** Mask blur for the pseudo-normal: two blur9 rounds at 1/4 res, outermost tap per round. */
 const MASK_BLUR_RADIUS = 0.035;
 const MASK_BLUR_ROUNDS = 2;
+/**
+ * Silhouette mask: one blur9 round at 1/4 res (outermost tap, frame-height
+ * units), thresholded at 0.5 in the shader. Acts like a median filter: specks
+ * and fringes narrower than ~the blur radius vanish and the outline is smooth.
+ */
+const EDGE_BLUR_RADIUS = 0.016;
 /** |n.xy| reached at the silhouette (gradient of a blurred step peaks at 1 / (sigma * sqrt(2 pi))). */
 const NORMAL_EDGE = 0.95;
 /** Rim line width in output px: sides, top edges. */
@@ -84,6 +90,7 @@ export class NoirFigurePass implements RenderPass {
   private qTmp: Target | null = null;
   private mA: Target | null = null;
   private mB: Target | null = null;
+  private mE: Target | null = null;
   private stats: Target | null = null;
   private pbo: WebGLBuffer | null = null;
   private fence: WebGLSync | null = null;
@@ -186,9 +193,14 @@ export class NoirFigurePass implements RenderPass {
 
     // 2. Blurred mask for the pseudo-normal (kept in the mask's own orientation).
     let maskBlur: WebGLTexture = frame.textures.mask;
+    let maskEdge: WebGLTexture = frame.textures.mask;
     if (frame.hasSegmenter) {
       this.mA = ensureTarget(gl, this.mA, w / 4, h / 4);
       this.mB = ensureTarget(gl, this.mB, w / 4, h / 4);
+      this.mE = ensureTarget(gl, this.mE, w / 4, h / 4);
+      // Lightly blurred mask for the clean silhouette (mA is scratch here).
+      separableBlur9(gl, this.blur, this.quad, frame.textures.mask, this.mA, this.mE, EDGE_BLUR_RADIUS);
+      maskEdge = this.mE.tex;
       separableBlur9(gl, this.blur, this.quad, frame.textures.mask, this.mA, this.mB, MASK_BLUR_RADIUS);
       for (let i = 1; i < MASK_BLUR_ROUNDS; i++) {
         separableBlur9(gl, this.blur, this.quad, this.mB.tex, this.mA, this.mB, MASK_BLUR_RADIUS);
@@ -213,7 +225,7 @@ export class NoirFigurePass implements RenderPass {
     };
     bind(0, qLum.tex, 'uQLum');
     bind(1, this.qBlur.tex, 'uQBlur');
-    bind(2, frame.textures.mask, 'uMask');
+    bind(2, maskEdge, 'uMask');
     bind(3, maskBlur, 'uMaskBlur');
     p.setFloat('uResolution', [ow, oh]);
     p.setFloat('uTexel', [1 / ow, 1 / oh]);
@@ -282,8 +294,8 @@ export class NoirFigurePass implements RenderPass {
   dispose(): void {
     if (!this.ctx) return;
     const gl = this.ctx.gl;
-    for (const t of [this.qLum, this.qBlur, this.qTmp, this.mA, this.mB, this.stats]) if (t) disposeTarget(gl, t);
-    this.qLum = this.qBlur = this.qTmp = this.mA = this.mB = this.stats = null;
+    for (const t of [this.qLum, this.qBlur, this.qTmp, this.mA, this.mB, this.mE, this.stats]) if (t) disposeTarget(gl, t);
+    this.qLum = this.qBlur = this.qTmp = this.mA = this.mB = this.mE = this.stats = null;
     if (this.fence) gl.deleteSync(this.fence);
     this.fence = null;
     if (this.pbo) gl.deleteBuffer(this.pbo);

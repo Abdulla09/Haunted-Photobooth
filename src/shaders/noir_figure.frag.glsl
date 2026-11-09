@@ -19,7 +19,7 @@ precision highp float;
 
 uniform sampler2D uQLum;      // 1/4-res mirrored luminance (sharp), GL orientation
 uniform sampler2D uQBlur;     // same, blurred (high-pass base)
-uniform sampler2D uMask;      // R8 person mask, unmirrored, top-row-first
+uniform sampler2D uMask;      // silhouette mask: person mask lightly blurred at 1/4 res (unmirrored, top-row-first)
 uniform sampler2D uMaskBlur;  // blurred mask at 1/4 res, same orientation as uMask
 uniform vec2 uResolution;
 uniform vec2 uTexel;          // 1 / output size
@@ -395,7 +395,9 @@ void main() {
     return;
   }
 
-  // --- Silhouette: signed distance to the sharp mask edge in output px (+ inside). ---
+  // --- Silhouette: signed distance (output px, + inside) to the 0.5 level of the
+  // blurred mask. Thresholding the blur drops specks / fringes and smooths the
+  // outline; dividing by the gradient keeps a ~1 px antialiased edge. ---
   float m = maskRaw(uv);
   vec2 t2 = 2.0 * uTexel;
   vec2 grad = vec2(maskRaw(uv + vec2(t2.x, 0.0)) - maskRaw(uv - vec2(t2.x, 0.0)),

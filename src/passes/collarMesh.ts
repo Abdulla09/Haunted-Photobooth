@@ -10,9 +10,11 @@
  * at the front. Arc parameter a in [-1, 1]: 0 = the back, +-1 = the front
  * points (angle phi from the front, +X side positive: phi = pi + a * (pi -
  * open)). Profile parameter u in [0, 1]: 0 = the base on the shoulders, 1 =
- * the top edge. The profile curves outward with an angle that grows linearly
- * from vertical at the base to `flareDeg` at the top; near the front the top
- * folds further out and its corners reach forward into the lapel points.
+ * the top edge. The profile stands upright at the base and flares outward at
+ * the top (angle ~ u^flarePow, up to flareBackDeg at the back and
+ * flareSideDeg toward the front points), so the two sides spread like wings.
+ * Near the front the flare turns sideways and the top corners end in sharp
+ * wing tips out beside the cheeks, behind the face plane.
  *
  * It is a closed solid of thickness `thickness`: outer face (coat), inner
  * face (lining, black), top lip (coat), bottom edge (lining) and two end caps
@@ -28,24 +30,31 @@ import type { MeshData, V3 } from './fedoraMesh.ts';
 export const COLLAR = {
   /** Arc samples (whole arc) and profile rows. */
   segments: 64,
-  rows: 8,
+  rows: 12,
   /** Neck-base ellipse the collar stands on (half extents, cm). */
-  radiusX: 10.5,
-  radiusZ: 10.5,
-  /** Half-angle of the front opening, measured from the front (wide enough that the front points stay beside the jaw, off the cheeks). */
-  openDeg: 70,
+  radiusX: 9.5,
+  radiusZ: 9,
+  /** Half-angle of the front opening, measured from the front (the front points sit beside the jaw, not in front of it). */
+  openDeg: 60,
   /** Profile length at the back and at the front points. */
-  heightBack: 26,
-  heightFront: 13,
-  /** The back height holds out to this fraction of the half arc, so the wall stays tall beside the head. */
-  holdBack: 0.15,
-  /** Outward angle of the profile at the top edge (vertical at the base). */
-  flareDeg: 30,
+  heightBack: 24,
+  heightFront: 18,
+  /** The back height holds out to this fraction of the half arc. */
+  holdBack: 0.1,
+  /** Outward angle of the profile at the top edge: at the back and on the sides / front points (vertical at the base). */
+  flareBackDeg: 25,
+  flareSideDeg: 62,
+  /** The side flare is reached between these fractions of the half arc. */
+  flareFrom: 0.15,
+  flareTo: 0.85,
+  /** The profile angle grows as u^flarePow: upright stand, strongly flared top edge. */
+  flarePow: 1.6,
+  /** Near the front points the flare turns from the base normal toward pure sideways (+-X), by this much. */
+  sideTurn: 0.85,
   thickness: 0.6,
-  /** Lapel fold: starts at this fraction of the half arc; extra outward fold and forward reach of the top corner (cm). */
-  lapelStart: 0.6,
-  lapelOut: 3,
-  lapelForward: 2.5,
+  /** Wing tip: starts at this fraction of the half arc; extra outward reach of the top corner (cm). */
+  tipStart: 0.7,
+  tipOut: 4,
 } as const;
 
 export const MAT_COAT = 0;
@@ -70,30 +79,48 @@ export function collarHeight(a: number): number {
   return mix(COLLAR.heightBack, COLLAR.heightFront, smoothstep(COLLAR.holdBack, 1, Math.abs(a)));
 }
 
+/** Outward angle of the profile at the top edge (radians) at arc position a. */
+export function collarFlare(a: number): number {
+  const C = COLLAR;
+  const deg = mix(C.flareBackDeg, C.flareSideDeg, smoothstep(C.flareFrom, C.flareTo, Math.abs(a)));
+  return (deg * Math.PI) / 180;
+}
+
+const PROFILE_STEPS = 32;
+
+/**
+ * Profile (outward, up) at length H, top flare fl and position u: the angle
+ * from vertical grows as fl * v^flarePow along the profile (midpoint rule).
+ */
+function profile(H: number, fl: number, u: number): [number, number] {
+  const n = Math.max(1, Math.ceil(PROFILE_STEPS * u));
+  const dv = u / n;
+  let out = 0, y = 0;
+  for (let i = 0; i < n; i++) {
+    const th = fl * ((i + 0.5) * dv) ** COLLAR.flarePow;
+    out += Math.sin(th) * dv;
+    y += Math.cos(th) * dv;
+  }
+  return [H * out, H * y];
+}
+
 /** Outer collar surface point at arc position a in [-1, 1] and profile position u in [0, 1]. */
 export function collarSurface(a: number, u: number): V3 {
   const C = COLLAR;
   const open = (C.openDeg * Math.PI) / 180;
   const phi = Math.PI + a * (Math.PI - open);
   const s = Math.sin(phi), c = Math.cos(phi);
-  const H = collarHeight(a);
-  const fl = (C.flareDeg * Math.PI) / 180;
-  // Curved profile: the angle from vertical grows linearly from 0 to fl.
-  let out = (H * (1 - Math.cos(fl * u))) / fl;
-  const y = (H * Math.sin(fl * u)) / fl;
-  // Lapel fold toward the front points.
-  const w = smoothstep(C.lapelStart, 1, Math.abs(a));
-  out += C.lapelOut * w * u * u;
-  const fwd = C.lapelForward * w * w * u * u;
-  // Ellipse base point, outward normal, and the arc tangent toward the nearer front point.
+  const sa = Math.abs(a);
+  let [out, y] = profile(collarHeight(a), collarFlare(a), u);
+  // Wing tip: the top corner at the front points reaches further out, so it ends in a sharp point.
+  out += C.tipOut * smoothstep(C.tipStart, 1, sa) ** 2 * u ** 3;
+  // Flare direction: the base normal, turned toward pure sideways near the front points
+  // (so the wings spread to the sides instead of reaching toward the face).
   const rn = norm([C.radiusZ * s, 0, C.radiusX * c]);
-  const tg = norm([C.radiusX * c, 0, -C.radiusZ * s]);
-  const sg = a >= 0 ? 1 : -1;
-  return [
-    C.radiusX * s + rn[0] * out + sg * tg[0] * fwd,
-    y,
-    C.radiusZ * c + rn[2] * out + sg * tg[2] * fwd,
-  ];
+  const w = C.sideTurn * smoothstep(0.45, 1, sa);
+  const side = s >= 0 ? 1 : -1;
+  const dir = norm([mix(rn[0], side, w), 0, mix(rn[2], 0, w)]);
+  return [C.radiusX * s + dir[0] * out, y, C.radiusZ * c + dir[2] * out];
 }
 
 /** Unit outward normal of the outer surface (pointing away from the neck). */
@@ -235,7 +262,7 @@ export function buildNeckProxy(segments = 24): MeshData {
 /** Collar anchoring. Tune here. */
 export const COLLAR_PLACEMENT = {
   /** Fallback neck-base centre in canonical face space (cm) when there is no body pose. */
-  faceOffset: [0, -13, -5] as readonly [number, number, number],
+  faceOffset: [0, -13, -7] as readonly [number, number, number],
   /** Lift from the shoulder-joint midpoint to the neck base (cm, along the rolled up axis). */
   liftCm: 5,
   /** Minimum shoulder visibility to use the pose. */
