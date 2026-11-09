@@ -53,7 +53,7 @@ export class ShatterPass implements RenderPass {
     gl.bindTexture(gl.TEXTURE_2D, frame.targets.normal.tex);
     p.setInt('uNormal', 0);
     gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D, frame.targets.monster.tex);
+    gl.bindTexture(gl.TEXTURE_2D, frame.targets.grade.tex);
     p.setInt('uMonster', 1);
 
     const o = clampOrigin(t.origin);

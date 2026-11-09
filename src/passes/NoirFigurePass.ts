@@ -18,11 +18,21 @@ import type { FrameState, RenderPass } from './Pass.ts';
 
 /** Key light from the upper left, toward the viewer (x right, y up, z out of the screen). */
 const LIGHT_DIR = normalize3([-0.55, 0.65, 0.5]);
-/** t = LIGHT_GAIN * dot(n, L) + detail + LIGHT_BIAS. */
+/**
+ * t = LIGHT_GAIN * dot(n, L) + detail + LIGHT_BIAS; t below TERMINATOR is solid black.
+ *
+ * |(-0.55, 0.65, 0.5)| = sqrt(0.975) = 0.9874, so L.z = 0.5064.
+ * Flat camera-facing surface, n = (0, 0, 1), no detail:
+ *   t = 0.62 * 0.5064 - 0.075 = 0.3140 - 0.075 = 0.239  (< 0.28: black)
+ * Crossing the terminator needs dot(n, L) > (0.28 + 0.075) / 0.62 = 0.573
+ * (angle to L below 55.0 deg vs 59.6 deg when flat: about 5 deg of tilt toward
+ * the light), or detail > +0.041.
+ * Normal pointing straight at the light: t = 0.62 - 0.075 = 0.545.
+ */
 const LIGHT_GAIN = 0.62;
-const LIGHT_BIAS = -0.05;
+const LIGHT_BIAS = -0.075;
 /** Cel step: t below this is solid black. */
-const TERMINATOR = 0.18;
+const TERMINATOR = 0.28;
 /** High-pass gain on the brightness-normalized luminance. */
 const DETAIL_GAIN = 1.5;
 /** High-pass base blur (1/4 res), outermost tap in frame-height units. */

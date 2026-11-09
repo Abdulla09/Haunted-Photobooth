@@ -6,7 +6,7 @@ import vert from '../shaders/fullscreen.vert.glsl?raw';
 import frag from '../shaders/present.frag.glsl?raw';
 import type { FrameState, RenderPass } from './Pass.ts';
 
-/** Copies the monster target to the default framebuffer. */
+/** Copies the graded monster image (targets.grade) to the default framebuffer, every frame. */
 export class PresentPass implements RenderPass {
   readonly name = 'present';
   private program!: Program;
@@ -28,7 +28,7 @@ export class PresentPass implements RenderPass {
     GlState.begin(gl, null, 'off', frame.size);
     this.program.use();
     gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, frame.targets.monster.tex);
+    gl.bindTexture(gl.TEXTURE_2D, frame.targets.grade.tex);
     this.program.setInt('uSource', 0);
     this.quad.draw();
   }

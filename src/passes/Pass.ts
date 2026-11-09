@@ -15,6 +15,8 @@ export interface FrameState {
   nowMs: number;
   step: number;
   stepTimeSec: number;
+  /** 12 fps frame index (twosIndex(nowMs)); seeds the film grade. */
+  twos: number;
   mode: Mode;
   burstStartMs: number | null;
   size: { w: number; h: number };
@@ -34,7 +36,8 @@ export interface FrameState {
   body: BodyState;
   hasSegmenter: boolean;
   transition: { progress: TransitionSnapshot; origin: { x: number; y: number } } | null;
-  targets: { monster: Target; normal: Target };
+  /** monster: noir scene; grade: film-graded monster image (what is presented); normal: feed for the shatter. */
+  targets: { monster: Target; grade: Target; normal: Target };
 }
 
 export interface RenderPass {

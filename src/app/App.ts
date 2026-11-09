@@ -15,6 +15,7 @@ import type { MaskResult } from '../inference/Segmenter'
 import { ModeController } from '../mode/ModeController'
 import type { FrameState } from '../passes/Pass'
 import { Pipeline } from '../passes/Pipeline'
+import { twosIndex } from '../passes/twos'
 import { Recorder } from '../recorder/Recorder'
 import { ShatterDriver } from '../shatter/ShatterDriver'
 import { timeline } from '../shatter/timeline'
@@ -69,7 +70,7 @@ export class App {
 
   private videoTex: WebGLTexture | null = null
   private maskTex: WebGLTexture | null = null
-  private targets: { monster: Target; normal: Target } | null = null
+  private targets: { monster: Target; grade: Target; normal: Target } | null = null
 
   private rafId = 0
   private loopStarted = false
@@ -199,9 +200,10 @@ export class App {
     const gl = ctx.gl
     if (this.targets) {
       disposeTarget(gl, this.targets.monster)
+      disposeTarget(gl, this.targets.grade)
       disposeTarget(gl, this.targets.normal)
     }
-    this.targets = { monster: createTarget(gl, w, h), normal: createTarget(gl, w, h) }
+    this.targets = { monster: createTarget(gl, w, h), grade: createTarget(gl, w, h), normal: createTarget(gl, w, h) }
     this.pipeline.resize(w, h)
     this.layoutCss()
   }
@@ -260,6 +262,7 @@ export class App {
       nowMs,
       step: tick.step,
       stepTimeSec: tick.stepTimeSec,
+      twos: twosIndex(nowMs),
       mode: this.mode.state,
       burstStartMs: this.mode.burstStartMs,
       size: { w: this.canvasW, h: this.canvasH },
@@ -372,6 +375,7 @@ export class App {
       this.pipeline.dispose()
       if (this.targets) {
         disposeTarget(gl, this.targets.monster)
+        disposeTarget(gl, this.targets.grade)
         disposeTarget(gl, this.targets.normal)
       }
       if (this.videoTex) gl.deleteTexture(this.videoTex)
