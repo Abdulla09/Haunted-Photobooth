@@ -43,13 +43,14 @@ function normalize3(v: [number, number, number]): [number, number, number] {
   return [v[0] / l, v[1] / l, v[2] / l];
 }
 
-interface GpuMesh {
+export interface GpuMesh {
   vao: WebGLVertexArrayObject;
   buffers: WebGLBuffer[];
   count: number;
 }
 
-function uploadMesh(gl: WebGL2RenderingContext, m: MeshData): GpuMesh {
+/** Uploads a MeshData (positions 0, normals 1, materials 2, u16 indices) into a VAO. Also used by NoirCollarPass. */
+export function uploadMesh(gl: WebGL2RenderingContext, m: MeshData): GpuMesh {
   const vao = gl.createVertexArray();
   if (!vao) throw new Error('noir-hat: failed to create VAO');
   gl.bindVertexArray(vao);

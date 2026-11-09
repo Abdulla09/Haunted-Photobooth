@@ -1,6 +1,7 @@
 import type { GlContext } from '../gl/GlContext.ts';
 import { FeedPass } from './FeedPass.ts';
 import { NoirBackgroundPass } from './NoirBackgroundPass.ts';
+import { NoirCollarPass } from './NoirCollarPass.ts';
 import { NoirFigurePass } from './NoirFigurePass.ts';
 import { NoirGradePass } from './NoirGradePass.ts';
 import { NoirHatPass } from './NoirHatPass.ts';
@@ -12,7 +13,7 @@ import { shouldRenderTwos, twosIndex } from './twos.ts';
 import { generateWedges } from '../shatter/wedges.ts';
 
 /**
- * Holds fixed ordered pass lists. The noir scene (background, figure, lenses, hat into
+ * Holds fixed ordered pass lists. The noir scene (background, figure, collar, lenses, hat into
  * targets.monster, then the film grade into targets.grade) runs "on twos":
  * only when the 12 fps frame index changes, or right after a mode change or
  * resize. The per-frame lists run every frame: PresentPass shows the held
@@ -41,6 +42,8 @@ export class Pipeline {
     // Noir scene: opaque room, then the figure, into the monster target; grade into the grade target.
     const background = new NoirBackgroundPass((f) => f.targets.monster);
     const figure = new NoirFigurePass((f) => f.targets.monster);
+    // 3D popped collar behind the head (needs a tracked face; anchored to the shoulders when posed).
+    const collar = new NoirCollarPass((f) => f.targets.monster);
     // Goggle lenses over the figure's head (needs a tracked face).
     const lens = new NoirLensPass((f) => f.targets.monster);
     // 3D fedora after the lenses, so the brim covers their tops.
@@ -54,10 +57,10 @@ export class Pipeline {
     this.shatter = shatter;
 
     this.normal = [normalFeed];
-    this.noirScene = [background, figure, lens, hat, grade];
+    this.noirScene = [background, figure, collar, lens, hat, grade];
     this.monster = [present];
     this.transitioning = [transFeed, shatter];
-    this.all = [shatter, normalFeed, background, figure, lens, hat, grade, present, transFeed];
+    this.all = [shatter, normalFeed, background, figure, collar, lens, hat, grade, present, transFeed];
   }
 
   init(ctx: GlContext): void {

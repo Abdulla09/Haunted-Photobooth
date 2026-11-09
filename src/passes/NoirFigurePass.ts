@@ -13,6 +13,7 @@ import halftoneSrc from '../shaders/halftone.glsl?raw';
 import lumStatsFrag from '../shaders/lumstats.frag.glsl?raw';
 import figureFrag from '../shaders/noir_figure.frag.glsl?raw';
 import { DEFAULT_LUM_RANGE, lumRangeFromSamples, smoothRange, type LumRange } from './lumStats.ts';
+import { createGloveUniforms, gloveUniforms } from './gloveMath.ts';
 import { blur9Sigma, halftoneCellPx, headSphere } from './noirMath.ts';
 import type { FrameState, RenderPass } from './Pass.ts';
 
@@ -87,6 +88,7 @@ export class NoirFigurePass implements RenderPass {
   private readonly statsScratch = new Float32Array(STATS_SIZE * STATS_SIZE);
   private range: LumRange = { ...DEFAULT_LUM_RANGE };
   private hasRange = false;
+  private readonly glove = createGloveUniforms();
   private readonly pickTarget: (frame: FrameState) => Target | null;
 
   constructor(pickTarget: (frame: FrameState) => Target | null = () => null) {
@@ -235,6 +237,17 @@ export class NoirFigurePass implements RenderPass {
     p.setFloat('uSilver', NOIR_VEC3.silver);
     p.setFloat('uPaper', NOIR_VEC3.paper);
     p.setFloat('uWhite', NOIR_VEC3.white);
+    // Glove regions from the fresh hand landmarks (none = coat everywhere).
+    const g = this.glove;
+    const hands = gloveUniforms(frame.hands, ow, oh, g);
+    p.setInt('uHandCount', hands);
+    if (hands > 0) {
+      gl.uniform2fv(p.loc('uHandPts'), g.pts);
+      gl.uniform2fv(p.loc('uHandCuff'), g.cuff);
+      gl.uniform4fv(p.loc('uHandParams'), g.params);
+      gl.uniform4fv(p.loc('uHandBox'), g.box);
+      gl.uniform1fv(p.loc('uHandSize'), g.size);
+    }
     this.quad.draw();
     for (let unit = 3; unit >= 0; unit--) {
       gl.activeTexture(gl.TEXTURE0 + unit);

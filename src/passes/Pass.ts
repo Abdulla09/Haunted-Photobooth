@@ -1,6 +1,7 @@
 import type { GlContext } from '../gl/GlContext.ts';
 import type { Target } from '../gl/Targets.ts';
 import type { BodyState, FaceState } from '../inference/poseMath.ts';
+import type { HandsState } from './gloveMath.ts';
 
 export type Mode = 'normal' | 'transitioning' | 'monster';
 
@@ -34,6 +35,8 @@ export interface FrameState {
   face: FaceState;
   /** Smoothed body joints, mirrored, y down; L / R = screen-left / screen-right. */
   body: BodyState;
+  /** Fresh hand landmarks (count 0 when no hand or stale), mirrored, y down; see gloveMath. */
+  hands: HandsState;
   hasSegmenter: boolean;
   transition: { progress: TransitionSnapshot; origin: { x: number; y: number } } | null;
   /** monster: noir scene; grade: film-graded monster image (what is presented); normal: feed for the shatter. */

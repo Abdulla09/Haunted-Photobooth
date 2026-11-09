@@ -13,6 +13,7 @@ import type { PoseResult } from '../inference/PoseTracker'
 import { bodyFromPoseLandmarks, createBodyState, FaceSmoother, smoothBody } from '../inference/poseMath'
 import type { MaskResult } from '../inference/Segmenter'
 import { ModeController } from '../mode/ModeController'
+import { createHandsState, mirrorHandPoints } from '../passes/gloveMath'
 import type { FrameState } from '../passes/Pass'
 import { Pipeline } from '../passes/Pipeline'
 import { twosIndex } from '../passes/twos'
@@ -91,6 +92,8 @@ export class App {
   private readonly bodyTarget = createBodyState()
   private lastPoseVersion = 0
   private lastBodySeenMs = -Infinity
+  /** Fresh hand landmarks for the glove material (the tracker reports one hand). */
+  private readonly hands = createHandsState()
   private lastFrameMs = 0
 
   private readonly onResize = (): void => this.layoutCss()
@@ -230,6 +233,7 @@ export class App {
         ? hand.value.landmarks
         : null
     this.gestureClass = lm ? classify(lm) : 'other'
+    this.hands.count = mirrorHandPoints(lm, this.hands, 0) ? 1 : 0
     const event = this.gestures.update(lm, nowMs, this.mode.state)
     if (event && !this.mode.dispatch(event, nowMs)) this.gestures.rearm()
 
@@ -272,6 +276,7 @@ export class App {
       head: this.head,
       face: this.faceSmoother.state,
       body: this.body,
+      hands: this.hands,
       hasSegmenter: (this.inference?.hasSegmenter ?? false) && this.hasMask,
       transition,
       targets,

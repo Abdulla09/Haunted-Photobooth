@@ -77,6 +77,8 @@ export interface Joint {
   x: number;
   /** Normalized, y down. */
   y: number;
+  /** MediaPipe relative depth (smaller = closer; roughly image-width units like x); 0 when not given. */
+  z: number;
   /** MediaPipe visibility 0..1. */
   vis: number;
 }
@@ -129,7 +131,7 @@ export function createFaceState(): FaceState {
 
 export function createBodyState(): BodyState {
   const b = { valid: false } as BodyState;
-  for (const j of BODY_JOINTS) b[j] = { x: 0.5, y: 0.5, vis: 0 };
+  for (const j of BODY_JOINTS) b[j] = { x: 0.5, y: 0.5, z: 0, vis: 0 };
   return b;
 }
 
@@ -352,7 +354,7 @@ export class FaceSmoother {
  * convention. Returns false (out untouched) for missing input.
  */
 export function bodyFromPoseLandmarks(
-  lm: ArrayLike<{ x: number; y: number; visibility?: number }> | null | undefined,
+  lm: ArrayLike<{ x: number; y: number; z?: number; visibility?: number }> | null | undefined,
   out: BodyState,
 ): boolean {
   if (!lm || lm.length < 25) return false;
@@ -361,6 +363,7 @@ export function bodyFromPoseLandmarks(
     const o = out[j];
     o.x = 1 - p.x;
     o.y = p.y;
+    o.z = Number.isFinite(p.z) ? (p.z as number) : 0;
     o.vis = Number.isFinite(p.visibility) ? Math.min(1, Math.max(0, p.visibility as number)) : 0;
   }
   out.valid = true;
@@ -376,6 +379,7 @@ export function smoothBody(state: BodyState, target: BodyState, dtMs: number): v
     const t = target[j];
     s.x += a * (t.x - s.x);
     s.y += a * (t.y - s.y);
+    s.z += a * (t.z - s.z);
     s.vis += a * (t.vis - s.vis);
   }
   state.valid = true;
