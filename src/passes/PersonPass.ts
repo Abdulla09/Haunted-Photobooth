@@ -19,6 +19,18 @@ const LUM_GAMMA = 0.75;
 const TONE_FLOOR = 0.12;
 /** Sobel magnitude (normalized luminance, output-px offsets): ink starts / is full. */
 const INK_EDGE: readonly [number, number] = [0.4, 0.55];
+/** Tone thresholds (on the floored tone) for ink | charcoal | charcoal-slate | slate. */
+const CLOAK_BANDS: readonly [number, number, number] = [0.34, 0.62, 0.9];
+/** Backlit rim line width in output px. */
+const RIM_WIDTH_PX = 1.5;
+/** Peak alpha of the soft outer halo. */
+const HALO_ALPHA = 0.4;
+/** Halo colour: halfway between mist and white. */
+const HALO_COLOR: readonly [number, number, number] = [
+  (PALETTE_VEC3.mist[0] + PALETTE_VEC3.light[0]) / 2,
+  (PALETTE_VEC3.mist[1] + PALETTE_VEC3.light[1]) / 2,
+  (PALETTE_VEC3.mist[2] + PALETTE_VEC3.light[2]) / 2,
+];
 /** Luminance statistics grid (one point sample per texel). */
 const STATS_SIZE = 32;
 /** Minimum interval between luminance readbacks (~5 Hz). */
@@ -27,10 +39,11 @@ const STATS_INTERVAL_MS = 200;
 const STATS_SMOOTHING = 0.35;
 
 /**
- * Anime cel person: Kuwahara + brightness-normalized 5-band violet/lavender
- * map at half resolution, then masked with thin Sobel ink lines and a mint
- * glow outline, premultiplied over the target. Without a segmenter it draws
- * the full stylized frame with ink lines and no glow.
+ * Dark cloak body: Kuwahara + brightness-normalized 4-band ink/charcoal/slate
+ * map at half resolution, then masked with thin Sobel ink lines, a thin
+ * backlit white rim (strongest on top) and a soft mist halo, premultiplied
+ * over the target. Without a segmenter it draws the full-frame cloak tones
+ * with ink lines and no rim.
  *
  * The person's luminance range comes from a 32x32 point-sampled
  * luminance+mask target read back asynchronously (pixel-pack buffer + fence,
@@ -155,9 +168,10 @@ export class PersonPass implements RenderPass {
     this.kuwahara.setFloat('uLumRange', [this.range.lo, this.range.hi]);
     this.kuwahara.setFloat('uGamma', LUM_GAMMA);
     this.kuwahara.setFloat('uFloor', TONE_FLOOR);
-    this.kuwahara.setFloat('uIndigo', PALETTE_VEC3.indigo);
-    this.kuwahara.setFloat('uViolet', PALETTE_VEC3.violet);
-    this.kuwahara.setFloat('uLavender', PALETTE_VEC3.lavender);
+    this.kuwahara.setFloat('uInk', PALETTE_VEC3.ink);
+    this.kuwahara.setFloat('uCharcoal', PALETTE_VEC3.charcoal);
+    this.kuwahara.setFloat('uSlate', PALETTE_VEC3.slate);
+    this.kuwahara.setFloat('uBands', CLOAK_BANDS);
     this.quad.draw();
 
     // Stage 2: mask, ink lines, rim light, premultiplied output.
@@ -177,8 +191,11 @@ export class PersonPass implements RenderPass {
     this.person.setFloat('uTexel', [1 / frame.size.w, 1 / frame.size.h]);
     this.person.setFloat('uInkEdge', INK_EDGE);
     this.person.setInt('uHasSegmenter', frame.hasSegmenter ? 1 : 0);
-    this.person.setFloat('uInk', PALETTE_VEC3.midnight);
-    this.person.setFloat('uMint', PALETTE_VEC3.ghostMint);
+    this.person.setFloat('uInk', PALETTE_VEC3.ink);
+    this.person.setFloat('uLight', PALETTE_VEC3.light);
+    this.person.setFloat('uHalo', HALO_COLOR);
+    this.person.setFloat('uRimWidth', RIM_WIDTH_PX);
+    this.person.setFloat('uHaloAlpha', HALO_ALPHA);
     this.quad.draw();
     gl.bindSampler(2, null);
     gl.bindTexture(gl.TEXTURE_2D, null);

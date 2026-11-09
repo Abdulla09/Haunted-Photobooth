@@ -2,6 +2,7 @@ import type { GlContext } from '../gl/GlContext.ts';
 import { FeedPass } from './FeedPass.ts';
 import type { FrameState, Mode, RenderPass } from './Pass.ts';
 import { PersonPass } from './PersonPass.ts';
+import { SkullPass } from './SkullPass.ts';
 import { PresentPass } from './PresentPass.ts';
 import { BackgroundPass } from './BackgroundPass.ts';
 import { FlamesPass } from './FlamesPass.ts';
@@ -38,6 +39,7 @@ export class Pipeline {
       () => maskBlur.outputTexture,
     );
     const monsterPerson = new PersonPass((f) => f.targets.monster);
+    const skull = new SkullPass((f) => f.targets.monster);
     const present = new PresentPass();
     // Transitioning: Monster passes (no present) render into targets.monster,
     // the feed renders into targets.normal, and the shatter pass composites both.
@@ -46,9 +48,9 @@ export class Pipeline {
     this.shatter = shatter;
 
     this.normal = [normalFeed];
-    this.monster = [maskBlur, background, flames, monsterPerson, present];
-    this.transitioning = [maskBlur, background, flames, monsterPerson, transFeed, shatter];
-    this.all = [shatter, normalFeed, maskBlur, background, flames, monsterPerson, present, transFeed];
+    this.monster = [maskBlur, background, flames, monsterPerson, skull, present];
+    this.transitioning = [maskBlur, background, flames, monsterPerson, skull, transFeed, shatter];
+    this.all = [shatter, normalFeed, maskBlur, background, flames, monsterPerson, skull, present, transFeed];
   }
 
   init(ctx: GlContext): void {

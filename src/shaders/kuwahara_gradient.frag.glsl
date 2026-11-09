@@ -7,9 +7,10 @@ uniform int uRadius;   // 1
 uniform vec2 uLumRange; // person luminance (lo, hi): robust 5th / 95th percentiles
 uniform float uGamma;  // < 1 lifts shadows
 uniform float uFloor;  // tone floor: normalized luminance is remapped into [uFloor, 1]
-uniform vec3 uIndigo;
-uniform vec3 uViolet;
-uniform vec3 uLavender;
+uniform vec3 uInk;
+uniform vec3 uCharcoal;
+uniform vec3 uSlate;
+uniform vec3 uBands;   // tone thresholds: ink | charcoal | mid | slate
 in vec2 vUv;
 out vec4 outColor;
 
@@ -58,13 +59,12 @@ void main() {
   float ln = pow(clamp((l - uLumRange.x) / span, 0.0, 1.0), uGamma);
   float lt = mix(uFloor, 1.0, ln);
 
-  // 5 flat, hard bands; the darkest band is a deep violet, never midnight.
-  float bandIdx = min(floor(lt * 5.0), 4.0);
-  vec3 c = mix(uIndigo, uViolet, 0.6);
-  if (bandIdx > 0.5) c = uViolet;
-  if (bandIdx > 1.5) c = mix(uViolet, uLavender, 0.33);
-  if (bandIdx > 2.5) c = mix(uViolet, uLavender, 0.66);
-  if (bandIdx > 3.5) c = uLavender;
+  // 4 flat, hard cloak bands; slate only for the brightest tones so hands
+  // and highlights stay readable.
+  vec3 c = uInk;
+  if (lt >= uBands.x) c = uCharcoal;
+  if (lt >= uBands.y) c = mix(uCharcoal, uSlate, 0.5);
+  if (lt >= uBands.z) c = uSlate;
 
   // Alpha carries the normalized luminance for the ink edge detector.
   outColor = vec4(c, ln);

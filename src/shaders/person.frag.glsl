@@ -1,21 +1,23 @@
 #version 300 es
 precision highp float;
 
-uniform sampler2D uStyled;   // flat tone bands (rgb) + normalized luminance (a), half-res, NEAREST
+uniform sampler2D uStyled;   // flat cloak bands (rgb) + normalized luminance (a), half-res, NEAREST
 uniform sampler2D uLum;      // same texture through a LINEAR sampler (smooth luminance for edges)
 uniform sampler2D uMask;     // R8 person mask, unmirrored, top-row-first
 uniform vec2 uTexel;         // 1 / output size
 uniform vec2 uInkEdge;       // Sobel magnitude smoothstep (start, full ink)
 uniform int uHasSegmenter;
-uniform vec3 uInk;           // midnight
-uniform vec3 uMint;          // ghost mint
+uniform vec3 uInk;
+uniform vec3 uLight;         // rim line
+uniform vec3 uHalo;          // outer halo colour
+uniform float uRimWidth;     // rim line width, output px
+uniform float uHaloAlpha;    // peak halo alpha
 in vec2 vUv;
 out vec4 outColor;
 
-// Mask is inferred on the unmirrored frame: mirror X, flip Y.
-float maskAt(vec2 uv) {
-  float m = texture(uMask, vec2(1.0 - uv.x, 1.0 - uv.y)).r;
-  return smoothstep(0.45, 0.55, m);
+// Raw (bilinear) mask; inferred on the unmirrored frame: mirror X, flip Y.
+float maskRaw(vec2 uv) {
+  return texture(uMask, vec2(1.0 - uv.x, 1.0 - uv.y)).r;
 }
 
 float lumAt(vec2 uv) {
@@ -58,40 +60,48 @@ void main() {
   float ink = inkEdge(vUv);
 
   if (uHasSegmenter == 0) {
-    outColor = vec4(mix(color, uInk, ink), 1.0); // full frame, ink lines, no glow
+    outColor = vec4(mix(color, uInk, ink), 1.0); // full frame cloak, ink lines, no rim
     return;
   }
 
-  float m = maskAt(vUv);
+  // Signed distance to the mask edge in output px (+ inside), from the mask
+  // value and its gradient (y up after the flip in maskRaw).
+  float m = maskRaw(vUv);
+  vec2 t2 = 2.0 * uTexel;
+  vec2 grad = vec2(maskRaw(vUv + vec2(t2.x, 0.0)) - maskRaw(vUv - vec2(t2.x, 0.0)),
+                   maskRaw(vUv + vec2(0.0, t2.y)) - maskRaw(vUv - vec2(0.0, t2.y))) * 0.25; // per px
+  float gLen = length(grad);
+  float sd = gLen > 1e-4 ? (m - 0.5) / gLen : (m > 0.5 ? 1e3 : -1e3);
+  float cover = clamp(0.5 + sd, 0.0, 1.0);
 
-  // Silhouette: hard mint line at the mask edge, ink line just inside it.
-  float mintLine = 0.0;
-  float inkLine = 0.0;
-  float ringSum = 0.0;
-  float ringW = 0.0;
-  for (int k = 0; k < 8; k++) {
-    float a = float(k) * 0.78539816;
-    vec2 d = vec2(cos(a), sin(a));
-    if (m > 0.5) {
-      if (maskAt(vUv + d * 2.0 * uTexel) <= 0.5) mintLine = 1.0;
-      if (maskAt(vUv + d * 4.0 * uTexel) <= 0.5) inkLine = 1.0;
-    } else {
-      ringSum += maskAt(vUv + d * 6.0 * uTexel) * 1.0;
-      ringSum += maskAt(vUv + d * 12.0 * uTexel) * 0.8;
-      ringSum += maskAt(vUv + d * 20.0 * uTexel) * 0.6;
-      ringW += 2.4;
+  vec4 inside = vec4(0.0);
+  if (cover > 0.0) {
+    vec3 c = mix(color, uInk, ink);
+    // Backlit rim: thin light line just inside the edge, strongest where the
+    // outward normal points up.
+    vec2 n = gLen > 1e-4 ? -grad / gLen : vec2(0.0, 1.0);
+    float up = mix(0.2, 1.0, smoothstep(-0.35, 0.75, n.y));
+    float rim = clamp(uRimWidth + 0.5 - sd, 0.0, 1.0) * up;
+    c = mix(c, uLight, rim);
+    inside = vec4(c * cover, cover);
+  }
+
+  vec4 halo = vec4(0.0);
+  if (cover < 1.0) {
+    // Soft outer halo: mask coverage on rings around the pixel.
+    float ringSum = 0.0;
+    for (int k = 0; k < 8; k++) {
+      float a = float(k) * 0.78539816 + 0.3926991;
+      vec2 d = vec2(cos(a), sin(a)) * uTexel;
+      ringSum += smoothstep(0.35, 0.65, maskRaw(vUv + d * 4.0)) * 1.0;
+      ringSum += smoothstep(0.35, 0.65, maskRaw(vUv + d * 10.0)) * 0.75;
+      ringSum += smoothstep(0.35, 0.65, maskRaw(vUv + d * 18.0)) * 0.5;
+      ringSum += smoothstep(0.35, 0.65, maskRaw(vUv + d * 30.0)) * 0.3;
     }
+    float g = clamp(ringSum / (8.0 * 2.55) * 2.0, 0.0, 1.0);
+    g = g * g * uHaloAlpha;
+    halo = vec4(uHalo * g, g);
   }
 
-  if (m > 0.5) {
-    vec3 c = color;
-    c = mix(c, uInk, max(ink, inkLine));
-    c = mix(c, uMint, mintLine);
-    outColor = vec4(c, 1.0);
-  } else {
-    // Soft outer glow falling off away from the silhouette (premultiplied).
-    float g = clamp(ringSum / ringW * 2.2, 0.0, 1.0);
-    g = g * g * 0.85;
-    outColor = vec4(uMint * g, g);
-  }
+  outColor = inside + halo * (1.0 - inside.a);
 }
