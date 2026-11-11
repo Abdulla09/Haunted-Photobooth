@@ -297,3 +297,63 @@ describe('PortalController displayed quad provenance', () => {
     );
   });
 });
+
+// ---------------------------------------------------------------------------
+// Property 20
+// ---------------------------------------------------------------------------
+
+describe('PortalController scale invariant', () => {
+  // Feature: portal-gesture, Property 20: Portal_Scale invariant and exact animation ends
+  it('scale stays in [0, 1], matches closed/open, is monotone per animation and hits 0 and 1 exactly at the animation end', () => {
+    fc.assert(
+      fc.property(scenarioArb({ anim: fc.integer({ min: 1, max: 1000 }) }), (s) => {
+        const animMs = s.params.animMs;
+        let prevScale = 0;
+        let openStart: number | null = null;
+        let closeStart: number | null = null;
+        for (const t of runScenario(s)) {
+          const { scale, state } = t.view;
+          const now = t.input.nowMs;
+
+          // Range and end-state values (9.10).
+          expect(scale).toBeGreaterThanOrEqual(0);
+          expect(scale).toBeLessThanOrEqual(1);
+          if (state === 'closed') expect(scale).toBe(0);
+          if (state === 'open') expect(scale).toBe(1);
+
+          if (t.before === 'closed' && state === 'opening') {
+            // The opening update starts at scale 0 (4.1, 9.1).
+            openStart = now;
+            expect(scale).toBe(0);
+          } else if (t.before === 'opening') {
+            expect(openStart).not.toBeNull();
+            const ended = now >= (openStart as number) + animMs;
+            if (state === 'closing') {
+              // Grace expired on this update: the close starts from the current scale (9.5).
+              expect(scale).toBe(prevScale);
+            } else {
+              // Opening scale never decreases and ends exactly at 1 on the first update past the end (9.1).
+              expect(scale).toBeGreaterThanOrEqual(prevScale);
+              expect(state).toBe(ended ? 'open' : 'opening');
+              if (ended) expect(scale).toBe(1);
+            }
+          } else if (t.before === 'closing') {
+            expect(closeStart).not.toBeNull();
+            const ended = now >= (closeStart as number) + animMs;
+            // Closing scale never increases and ends exactly at 0, closed, on the first update past the end (9.6).
+            expect(scale).toBeLessThanOrEqual(prevScale);
+            expect(state).toBe(ended ? 'closed' : 'closing');
+            if (ended) expect(scale).toBe(0);
+          }
+
+          if ((t.before === 'opening' || t.before === 'open') && state === 'closing') {
+            closeStart = now;
+            expect(scale).toBe(prevScale);
+          }
+          prevScale = scale;
+        }
+      }),
+      RUNS,
+    );
+  });
+});
