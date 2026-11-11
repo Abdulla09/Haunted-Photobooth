@@ -230,6 +230,71 @@ describe('isLPose', () => {
     });
   });
 
+  // Feature: portal-gesture, Property 2: L_Pose reads only its landmarks and is pure
+  // **Validates: Requirements 2.6**
+  describe('Property 2: L_Pose reads only its landmarks and is pure', () => {
+    const READ = new Set<number>(L_POSE_LANDMARKS);
+    const UNREAD = Array.from({ length: 21 }, (_, i) => i).filter((i) => !READ.has(i));
+    const anyLandmark = fc.record({ x: fc.double(), y: fc.double(), z: fc.double() });
+
+    interface Perturbation {
+      /** New z for every entry (any double, incl. NaN / ±Infinity). */
+      z: number[];
+      /** Replacement points for the unread landmarks, in UNREAD order. */
+      unread: Landmark[];
+      /** Replacement entries beyond index 20 (length may differ). */
+      extra: Landmark[];
+    }
+    const perturbation: fc.Arbitrary<Perturbation> = fc.record({
+      z: fc.array(fc.double(), { minLength: 25, maxLength: 25 }),
+      unread: fc.array(anyLandmark, { minLength: UNREAD.length, maxLength: UNREAD.length }),
+      extra: fc.array(anyLandmark, { maxLength: 4 }),
+    });
+
+    /** Applies a perturbation to a copy; never touches x / y of read landmarks. */
+    function perturb(hand: readonly Landmark[], p: Perturbation): Landmark[] {
+      const out = hand.slice(0, 21).map((pt, i) => ({ ...pt, z: p.z[i] }));
+      UNREAD.forEach((i, k) => {
+        if (i < out.length) out[i] = { ...p.unread[k] };
+      });
+      if (out.length === 21) out.push(...p.extra.map((e) => ({ ...e })));
+      return out;
+    }
+
+    const anyHand = fc.oneof(
+      lPoseHand.map(({ hand }) => hand),
+      lPoseHand.chain(({ hand }) =>
+        fc.array(anyLandmark, { minLength: 1, maxLength: 4 }).map((extra) => [...hand, ...extra]),
+      ),
+      wildHand,
+    );
+
+    it('gives the same result after perturbing z, unread landmarks and extra entries', () => {
+      fc.assert(
+        fc.property(anyHand, perturbation, (hand, p) => {
+          expect(isLPose(perturb(hand, p))).toBe(isLPose(hand));
+        }),
+        RUNS,
+      );
+    });
+
+    it('returns the same result on repeated and interleaved calls and never mutates the input', () => {
+      fc.assert(
+        fc.property(anyHand, wildHand, (hand, other) => {
+          const snapshot = structuredClone(hand);
+          const otherSnapshot = structuredClone(other);
+          const first = isLPose(hand);
+          isLPose(other);
+          expect(isLPose(hand)).toBe(first);
+          expect(isLPose(hand)).toBe(first);
+          expect(hand).toEqual(snapshot);
+          expect(other).toEqual(otherSnapshot);
+        }),
+        RUNS,
+      );
+    });
+  });
+
   it('accepts a hand-built L pose and rejects exact ties (examples)', () => {
     const hand: Landmark[] = Array.from({ length: 21 }, () => ({ x: 0.5, y: 0.5, z: 0 }));
     const set = (i: number, x: number, y: number): void => {
