@@ -193,3 +193,93 @@ describe('Property 27: Border profile is fixed in pixels and bounded', () => {
     );
   });
 });
+
+// ---------------------------------------------------------------------------
+// Feature: portal-gesture, Property 28: Edge distance is continuous through corners and translation-invariant
+// Validates: Requirements 11.1, 11.3
+// ---------------------------------------------------------------------------
+
+describe('Property 28: Edge distance is continuous through corners and translation-invariant', () => {
+  /**
+   * A convex quad: four points on an axis-aligned ellipse at sorted angles. Points on a convex
+   * curve taken in angular order always form a convex polygon.
+   */
+  const convexQuad: fc.Arbitrary<Quad> = fc
+    .record({
+      c: point,
+      rx: fc.double({ min: 0.01, max: 0.8, noNaN: true }),
+      ry: fc.double({ min: 0.01, max: 0.8, noNaN: true }),
+      angles: fc.tuple(
+        fc.double({ min: 0, max: 2 * Math.PI, noNaN: true }),
+        fc.double({ min: 0, max: 2 * Math.PI, noNaN: true }),
+        fc.double({ min: 0, max: 2 * Math.PI, noNaN: true }),
+        fc.double({ min: 0, max: 2 * Math.PI, noNaN: true }),
+      ),
+    })
+    .map(({ c, rx, ry, angles }) => {
+      const a = [...angles].sort((u, v) => u - v);
+      return a.map((t) => ({ x: c.x + rx * Math.cos(t), y: c.y + ry * Math.sin(t) })) as unknown as Quad;
+    });
+  /** An interpolation parameter along an edge. */
+  const unit = fc.double({ min: 0, max: 1, noNaN: true });
+  /** A translation vector. */
+  const shift: fc.Arbitrary<Vec2> = fc.record({
+    x: fc.double({ min: -2, max: 2, noNaN: true }),
+    y: fc.double({ min: -2, max: 2, noNaN: true }),
+  });
+  /** A small displacement, used to probe the neighbourhood of a corner. */
+  const nudge: fc.Arbitrary<Vec2> = fc.record({
+    x: fc.double({ min: -1e-3, max: 1e-3, noNaN: true }),
+    y: fc.double({ min: -1e-3, max: 1e-3, noNaN: true }),
+  });
+  const add = (a: Vec2, b: Vec2): Vec2 => ({ x: a.x + b.x, y: a.y + b.y });
+  const dist = (a: Vec2, b: Vec2): number => Math.hypot(a.x - b.x, a.y - b.y);
+
+  it('is 0 at every corner and at every point on every edge', () => {
+    fc.assert(
+      fc.property(convexQuad, fc.integer({ min: 0, max: 3 }), unit, (q, i, t) => {
+        const a = q[i];
+        const b = q[(i + 1) % 4];
+        expect(quadEdgeDistance(a, q)).toBe(0);
+        const onEdge = { x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) };
+        expect(quadEdgeDistance(onEdge, q)).toBeLessThanOrEqual(1e-12);
+      }),
+      RUNS,
+    );
+  });
+
+  it('is 1-Lipschitz, so it is continuous everywhere including through corners', () => {
+    fc.assert(
+      fc.property(convexQuad, point, point, (q, p, r) => {
+        const diff = Math.abs(quadEdgeDistance(p, q) - quadEdgeDistance(r, q));
+        expect(diff).toBeLessThanOrEqual(dist(p, r) + 1e-12);
+      }),
+      RUNS,
+    );
+  });
+
+  it('stays within the probe distance of 0 around each corner (no jump at the corner)', () => {
+    fc.assert(
+      fc.property(convexQuad, fc.integer({ min: 0, max: 3 }), nudge, nudge, (q, i, n1, n2) => {
+        const p = add(q[i], n1);
+        const r = add(q[i], n2);
+        expect(quadEdgeDistance(p, q)).toBeLessThanOrEqual(Math.hypot(n1.x, n1.y) + 1e-12);
+        expect(Math.abs(quadEdgeDistance(p, q) - quadEdgeDistance(r, q))).toBeLessThanOrEqual(dist(p, r) + 1e-12);
+      }),
+      RUNS,
+    );
+  });
+
+  it('is invariant under translating both the point and the quad', () => {
+    fc.assert(
+      fc.property(convexQuad, point, shift, (q, p, t) => {
+        const d0 = quadEdgeDistance(p, q);
+        const qt = q.map((c) => add(c, t)) as unknown as Quad;
+        const d1 = quadEdgeDistance(add(p, t), qt);
+        // 1e-9 relative error, with an absolute floor of 1e-9 for distances near 0.
+        expect(Math.abs(d1 - d0)).toBeLessThanOrEqual(1e-9 * Math.max(1, d0));
+      }),
+      RUNS,
+    );
+  });
+});
