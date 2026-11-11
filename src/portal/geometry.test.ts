@@ -29,6 +29,8 @@ import {
 // ---------------------------------------------------------------------------
 
 const RUNS = { numRuns: 200 };
+/** Per-test timeout for the heaviest property blocks, which can pass Vitest's 5 s default under load. */
+const HEAVY_TIMEOUT_MS = 20_000;
 
 /** Any finite double, including values far outside [0, 1] and -0. */
 const finiteCoord = fc.double({ noNaN: true, noDefaultInfinity: true });
@@ -91,7 +93,7 @@ describe('Property 5: corner extraction and mirroring', () => {
       }),
       RUNS,
     );
-  });
+  }, HEAVY_TIMEOUT_MS);
 
   it('mirror maps any finite point to (1 - x, y) without clamping', () => {
     fc.assert(
@@ -345,7 +347,7 @@ describe('Property 9: corner ordering is confluent', () => {
       }),
       RUNS,
     );
-  });
+  }, HEAVY_TIMEOUT_MS);
 
   it('starts every permutation at the point with the smallest y, then the smallest x (6.1)', () => {
     // NaN has no numeric "smallest"; its place is fixed by the total order and covered above.

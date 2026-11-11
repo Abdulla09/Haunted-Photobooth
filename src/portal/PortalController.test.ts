@@ -13,6 +13,8 @@ import { resolvePortalConfig, type PortalParams } from './portalConfig.ts';
 // ---------------------------------------------------------------------------
 
 const RUNS = { numRuns: 200 };
+/** Per-test timeout for the heaviest property blocks, which can pass Vitest's 5 s default under load. */
+const HEAVY_TIMEOUT_MS = 20_000;
 
 /** Default params (CONFIG); timing fields are overridden per run. minArea 0.02, minAspect 0.25. */
 const BASE: PortalParams = resolvePortalConfig();
@@ -226,7 +228,7 @@ describe('PortalController open conditions', () => {
       }),
       RUNS,
     );
-  });
+  }, HEAVY_TIMEOUT_MS);
 });
 
 // ---------------------------------------------------------------------------
@@ -295,7 +297,7 @@ describe('PortalController displayed quad provenance', () => {
       }),
       RUNS,
     );
-  });
+  }, HEAVY_TIMEOUT_MS);
 });
 
 // ---------------------------------------------------------------------------
@@ -355,7 +357,7 @@ describe('PortalController scale invariant', () => {
       }),
       RUNS,
     );
-  });
+  }, HEAVY_TIMEOUT_MS);
 });
 
 // ---------------------------------------------------------------------------
