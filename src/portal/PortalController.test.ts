@@ -1,7 +1,10 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import type { Landmark } from '../inference/HandTracker.ts';
-import { INDEX_TIP, THUMB_TIP, type Quad, type Vec2 } from './geometry.ts';
+import {
+  INDEX_TIP, THUMB_TIP, alignCycle, extractCorners, mirror, orderCorners, validateQuad, type Quad, type Vec2,
+} from './geometry.ts';
+import { CornerSmoother } from './oneEuro.ts';
 import { PortalController, type PortalInput, type PortalState, type PortalView } from './PortalController.ts';
 import { resolvePortalConfig, type PortalParams } from './portalConfig.ts';
 
@@ -220,6 +223,75 @@ describe('PortalController open conditions', () => {
             expect(t.view.scale).toBe(0);
           }
         }
+      }),
+      RUNS,
+    );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Property 19
+// ---------------------------------------------------------------------------
+
+/**
+ * Reference corner pipeline (design decision 3): extract → mirror → order → align → smooth →
+ * validate, with the smoother reset on every update that starts closed (7.6). Returns the
+ * validator-accepted smoothed quad of each update, or null when the update fails.
+ */
+function acceptedQuads(s: Scenario, traces: readonly Trace[]): (Quad | null)[] {
+  const smoother = new CornerSmoother(s.params.smooth);
+  return traces.map((t) => {
+    if (!t.input.gestureActive) return null;
+    const raw = extractCorners(t.input.hands);
+    if (raw === null) return null;
+    const ordered = orderCorners(raw.map(mirror));
+    if (t.before === 'closed') smoother.reset();
+    const smoothed = smoother.update(alignCycle(smoother.last, ordered), t.input.nowMs);
+    const check = validateQuad(smoothed, s.params.minArea, s.params.minAspect);
+    return check.ok ? check.quad : null;
+  });
+}
+
+describe('PortalController displayed quad provenance', () => {
+  // Feature: portal-gesture, Property 19: The displayed quad always comes from an accepted update
+  it('view.quad is null until the first opening, then is the accepted smoothed quad of the latest good opening/open update', () => {
+    fc.assert(
+      fc.property(scenarioArb(), (s) => {
+        const traces = runScenario(s);
+        const accepted = acceptedQuads(s, traces);
+        let prevQuad: Quad | null = null;
+        let everOpened = false;
+        traces.forEach((t, i) => {
+          const q = t.view.quad;
+          const openedNow = t.before === 'closed' && t.view.state === 'opening';
+          if (openedNow) everOpened = true;
+
+          if (!everOpened) {
+            // Null until the first opening (4.6).
+            expect(q).toBeNull();
+          } else if (openedNow || t.before === 'opening' || t.before === 'open') {
+            // 9.2: replaced by the accepted smoothed quad on a good update.
+            // 8.6, 8.9, 9.3: unchanged on a failing update.
+            const a = accepted[i];
+            if (a !== null) expect(q).toEqual(a);
+            else expect(q).toBe(prevQuad);
+          } else {
+            // Closing (9.7) and staying closed keep the last accepted quad.
+            expect(q).toBe(prevQuad);
+          }
+
+          // Updates that can never be accepted (gesture off, no usable hands, non-finite corners)
+          // never change the quad, and the opening update is a good update in the reference sense.
+          if (q !== prevQuad) {
+            expect(t.step.gestureActive).toBe(true);
+            expect(t.step.kind === 'none' || t.step.kind === 'nan').toBe(false);
+          }
+          if (openedNow) expect(isGoodUpdate(t.step)).toBe(true);
+
+          // Every displayed quad passes the Quad_Validator (8.6).
+          if (q !== null) expect(validateQuad(q, s.params.minArea, s.params.minAspect).ok).toBe(true);
+          prevQuad = q;
+        });
       }),
       RUNS,
     );
