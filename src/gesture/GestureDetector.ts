@@ -1,6 +1,24 @@
 import { CONFIG } from '../app/config';
-import type { Landmark } from '../inference/HandTracker';
+import type { HandResult, Landmark } from '../inference/HandTracker';
 import { classify, type GestureClass } from './classify';
+
+/** The empty hand list, shared and frozen. */
+export const NO_HANDS: readonly (readonly Landmark[])[] = Object.freeze([]);
+
+/**
+ * The hand list for this frame: the sample's hands when the hand model is
+ * available and the sample is at most `staleMs` old, otherwise NO_HANDS.
+ */
+export function selectHands(
+  sample: HandResult | undefined,
+  nowMs: number,
+  available: boolean,
+  staleMs: number,
+): readonly (readonly Landmark[])[] {
+  return available && sample !== undefined && nowMs - sample.timestampMs <= staleMs
+    ? sample.hands
+    : NO_HANDS;
+}
 
 export type GestureMode = 'normal' | 'transitioning' | 'monster';
 
