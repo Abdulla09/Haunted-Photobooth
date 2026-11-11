@@ -523,3 +523,170 @@ describe('PortalController determinism and bad time', () => {
     );
   });
 });
+
+// ---------------------------------------------------------------------------
+// Example tests: scripted lifecycle cases (4.5, 4.6, 4.7, 7.1, 7.6)
+// ---------------------------------------------------------------------------
+
+const FRAME_A: Quad = rect(0.2, 0.2, 0.5, 0.4);
+const FRAME_B: Quad = rect(0.3, 0.25, 0.4, 0.5);
+const TIMING: PortalParams = { ...BASE, closeCooldownMs: 300, graceMs: 200, animMs: 150 };
+
+/** The Convex_Order of the mirrored corners of `hands`, i.e. the raw quad before smoothing. */
+function rawOrdered(hands: readonly (readonly Landmark[])[]): Quad {
+  const raw = extractCorners(hands);
+  if (raw === null) throw new Error('hands have no corners');
+  return orderCorners(raw.map(mirror));
+}
+
+function expectQuadNear(actual: Quad | null, expected: readonly Vec2[], tol: number): void {
+  expect(actual).not.toBeNull();
+  (actual as Quad).forEach((p, i) => {
+    expect(Math.abs(p.x - expected[i].x)).toBeLessThanOrEqual(tol);
+    expect(Math.abs(p.y - expected[i].y)).toBeLessThanOrEqual(tol);
+  });
+}
+
+/**
+ * Drives a controller from closed to open with good FRAME_A updates, then fails until the close
+ * animation completes. Returns the nowMs of the last update (the close time).
+ */
+function openThenClose(c: PortalController, p: PortalParams, startMs: number, dt: number): number {
+  const good = handsForQuad(FRAME_A);
+  let now = startMs;
+  c.update({ gestureActive: true, hands: good, nowMs: now });
+  while (c.view.state !== 'open') {
+    now += dt;
+    c.update({ gestureActive: true, hands: good, nowMs: now });
+  }
+  let guard = 0;
+  // Cast: TS narrows the getter to 'open' after the loop above.
+  while ((c.view.state as PortalState) !== 'closed') {
+    now += dt;
+    c.update({ gestureActive: false, hands: [], nowMs: now });
+    if (++guard > 1000) throw new Error('portal never closed');
+  }
+  expect(p.closeCooldownMs).toBeGreaterThan(0);
+  return now;
+}
+
+describe('PortalController scripted lifecycle examples', () => {
+  it('the first good update after start opens with no cooldown (4.6)', () => {
+    const c = new PortalController({ ...TIMING, closeCooldownMs: 2000 });
+    expect(c.view).toEqual({ state: 'closed', scale: 0, quad: null });
+    expect(c.closeTimeMs).toBeNull();
+    const v = c.update({ gestureActive: true, hands: handsForQuad(FRAME_A), nowMs: 0 });
+    expect(v.state).toBe('opening');
+    expect(v.scale).toBe(0);
+    expectQuadNear(v.quad, FRAME_A, 1e-9);
+  });
+
+  it('continuous good input after a close reopens exactly closeCooldownMs after the close (4.5)', () => {
+    const c = new PortalController(TIMING);
+    const closeMs = openThenClose(c, TIMING, 1000, 25);
+    expect(c.closeTimeMs).toBe(closeMs);
+
+    // Good gesture and valid quad on every update from the close on; the flag never drops (no new hold).
+    const good = handsForQuad(FRAME_B);
+    let opened: number | null = null;
+    for (let now = closeMs + 10; now <= closeMs + 600 && opened === null; now += 10) {
+      const v = c.update({ gestureActive: true, hands: good, nowMs: now });
+      if (now - closeMs < TIMING.closeCooldownMs) {
+        expect(v.state).toBe('closed');
+        expect(v.scale).toBe(0);
+      } else if (v.state === 'opening') {
+        opened = now;
+      }
+    }
+    expect(opened).toBe(closeMs + TIMING.closeCooldownMs);
+  });
+
+  it('the first quad after a close and reopen equals the raw ordered corners (7.6)', () => {
+    const c = new PortalController(TIMING);
+    const closeMs = openThenClose(c, TIMING, 0, 33);
+    const hands = handsForQuad(FRAME_B, [2, 0, 3, 1]);
+    const v = c.update({ gestureActive: true, hands, nowMs: closeMs + TIMING.closeCooldownMs });
+    expect(v.state).toBe('opening');
+    // The smoother was reset at the close, so nothing of FRAME_A is blended in.
+    expectQuadNear(v.quad, rawOrdered(hands), 1e-9);
+  });
+
+  it('empty hands from the open state close the portal after grace plus animation (4.7)', () => {
+    const c = new PortalController(TIMING);
+    const good = handsForQuad(FRAME_A);
+    let now = 0;
+    c.update({ gestureActive: true, hands: good, nowMs: now });
+    while (c.view.state !== 'open') {
+      now += 10;
+      c.update({ gestureActive: true, hands: good, nowMs: now });
+    }
+    const openQuad = c.view.quad;
+
+    // Hand model unavailable: an empty hand list (and so no active gesture) on every update.
+    const failStart = now + 10;
+    let closingAt: number | null = null;
+    let closedAt: number | null = null;
+    for (now = failStart; now <= failStart + 1000 && closedAt === null; now += 10) {
+      const v = c.update({ gestureActive: false, hands: [], nowMs: now });
+      expect(v.quad).toBe(openQuad);
+      if (closingAt === null) {
+        if (now - failStart > TIMING.graceMs) {
+          expect(v.state).toBe('closing');
+          closingAt = now;
+        } else {
+          expect(v.state).toBe('open');
+          expect(v.scale).toBe(1);
+        }
+      } else if (now - closingAt >= TIMING.animMs) {
+        expect(v.state).toBe('closed');
+        expect(v.scale).toBe(0);
+        closedAt = now;
+      } else {
+        expect(v.state).toBe('closing');
+      }
+    }
+    expect(closingAt).toBe(failStart + TIMING.graceMs + 10);
+    expect(closedAt).toBe((closingAt as number) + TIMING.animMs);
+    expect(c.closeTimeMs).toBe(closedAt);
+
+    // It stays closed at scale 0 while the hand list stays empty.
+    for (let i = 0; i < 20; i++) {
+      now += 50;
+      const v = c.update({ gestureActive: false, hands: [], nowMs: now });
+      expect(v.state).toBe('closed');
+      expect(v.scale).toBe(0);
+    }
+  });
+
+  it('a one-step rotation of the ordered cycle does not pull smoothed corners toward their neighbours (7.1)', () => {
+    // A nearly level frame: the two top corners differ in y by ±1e-4, so tiny noise swaps
+    // which top corner the Corner_Orderer puts first.
+    const TL = { x: 0.2, y: 0.3 };
+    const TR = { x: 0.7, y: 0.3 };
+    const BR = { x: 0.7, y: 0.7 };
+    const BL = { x: 0.2, y: 0.7 };
+    const frame = (k: number): Vec2[] => {
+      const d = k % 2 === 0 ? 1e-4 : -1e-4;
+      return [{ x: TL.x, y: TL.y - d }, { x: TR.x, y: TR.y + d }, BR, BL];
+    };
+    const physical = [TL, TR, BR, BL];
+
+    // Sanity check: the orderer output really rotates by one between consecutive frames.
+    const o0 = rawOrdered(handsForQuad(frame(0)));
+    const o1 = rawOrdered(handsForQuad(frame(1)));
+    expect(o0[0].x).toBeCloseTo(TL.x, 9);
+    expect(o1[0].x).toBeCloseTo(TR.x, 9);
+
+    const c = new PortalController(TIMING);
+    const first = c.update({ gestureActive: true, hands: handsForQuad(frame(0)), nowMs: 0 });
+    // Positions as first seen: each physical corner keeps its slot from here on.
+    const slots = (first.quad as Quad).map((p) =>
+      physical.reduce((best, q) => (Math.hypot(q.x - p.x, q.y - p.y) < Math.hypot(best.x - p.x, best.y - p.y) ? q : best)));
+    for (let k = 1; k <= 60; k++) {
+      const v = c.update({ gestureActive: true, hands: handsForQuad(frame(k)), nowMs: k * 33 });
+      expect(v.state === 'opening' || v.state === 'open').toBe(true);
+      // Every smoothed corner stays within 1e-3 of its own physical corner (neighbours are ≥ 0.4 away).
+      expectQuadNear(v.quad, slots, 1e-3);
+    }
+  });
+});
