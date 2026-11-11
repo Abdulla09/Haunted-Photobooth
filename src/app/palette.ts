@@ -29,6 +29,12 @@ export const SPIDER_HEX = {
   white: '#FFFFFF',
   /** Print misregistration plates. */
   cyan: '#22B8D8',
+  /** Bright comic background: centre yellow. */
+  yellow: '#FFD21E',
+  /** Bright comic background: edge orange-yellow. */
+  orange: '#F6A313',
+  /** Bright comic background: halftone dots. */
+  dotOrange: '#E2740E',
 } as const;
 
 export const SPIDER_VEC3 = {
@@ -39,6 +45,9 @@ export const SPIDER_VEC3 = {
   paper: hexToVec3(SPIDER_HEX.paper),
   white: hexToVec3(SPIDER_HEX.white),
   cyan: hexToVec3(SPIDER_HEX.cyan),
+  yellow: hexToVec3(SPIDER_HEX.yellow),
+  orange: hexToVec3(SPIDER_HEX.orange),
+  dotOrange: hexToVec3(SPIDER_HEX.dotOrange),
 } as const;
 
 export const PALETTE_VEC3 = {

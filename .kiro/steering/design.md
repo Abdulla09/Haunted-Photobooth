@@ -2,11 +2,11 @@
 - The person becomes Spider-Man: the user's head is the Spider-Man mask model (public/models/spider_mask.*) in its own colours, fitted to the tracked face and following it. Nothing else is added: no hat, no goggles, no collar, no gloves.
 - Mask colours: red fabric #BE121D (the dominant red of the model's baseColor texture), black web lines, white lenses with thick black frames (the model's own lens meshes), the lenses over the user's eyes.
 - Comic-book Spider-Verse style, in colour: bold cel shading in 2-3 flat tones, fine 45-degree halftone dots in the midtones (darker dots of the same hue), thin black ink outlines, a slight print misregistration (subtle red / cyan fringes on edges). Crisp, never mushy.
-- Palette: mask red #BE121D, ink #0A0A10, navy #0B1530, blue #34507F, paper #EFE9DA, white #FFFFFF, print cyan #22B8D8.
+- Palette: mask red #BE121D, ink #0A0A10, navy #0B1530, blue #34507F, paper #EFE9DA, white #FFFFFF, print cyan #22B8D8; background yellow #FFD21E, orange-yellow #F6A313, dot orange #E2740E.
 - One key light from the upper left, no fill. Mask: shadow ~0.45, mid ~0.8, lit 1.0 of the albedo; lenses flat white with a soft grey cel shadow on the lower half and a small specular glint.
 - Body: the user's real image below the head, comic-styled in colour (posterized 3-4 tones, halftone in the midtones, thin ink edges), slightly desaturated toward navy shadows so the red head pops.
-- Background: the real room kept recognisable, lightly defocused, darker and bluer: deep navy shadows, muted highlights, halftone in the midtones. With the background effect off the room is the plain camera image under the shared colour grade.
-- Shared grade: soft vignette, light grain, the subtle print misregistration. No scratches or dust.
+- Background: a bright, vibrant comic panel in saturated yellow: a radial field brightest behind the head (#FFD21E, a hot pale-yellow glow at the centre) warming to orange-yellow #F6A313 at the edges, a crisp antialiased sunburst of alternating light / dark rays from the head, and bold 45-degree orange halftone dots (larger than the figure's) that grow toward the edges. The room shows only as faint flat posterized shapes tinted toward deep orange (never grey or muddy); no ink contours in the flat areas. With the background effect off the room is the plain camera image under the shared colour grade.
+- Shared grade: light vignette that never dulls the bright background (saturated highlights keep their colour), light grain, the subtle print misregistration. No scratches or dust.
 - Animated on twos (12 fps) like the film.
 - No text anywhere in the scene. UI uses icons only, minimal.
 - Normal_Mode shows the plain mirrored camera feed.

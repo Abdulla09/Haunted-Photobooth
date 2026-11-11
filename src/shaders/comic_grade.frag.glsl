@@ -4,8 +4,9 @@ precision highp float;
 // Comic print grade, the last full-frame pass over the monster image
 // (shared by both background modes). Order: print misregistration (red
 // plate shifted one way, green / blue the other, so only edges fringe red /
-// cyan), deep shadows lifted toward navy, muted highlights, soft vignette,
-// light monochrome grain. Per-frame values change once per twos frame.
+// cyan), deep shadows lifted toward navy, muted near-neutral highlights
+// (saturated ones such as the yellow background keep their colour), a light
+// vignette, light monochrome grain. Per-frame values change once per twos frame.
 // uv: x right, y up.
 
 uniform sampler2D uSrc;     // targets.monster
@@ -18,9 +19,10 @@ in vec2 vUv;
 out vec4 outColor;
 
 const float SHADOW_NAVY = 0.3;     // navy share at black
-const float HIGHLIGHT_MUTE = 0.18; // pull of the brightest tones toward paper * 0.92
-const float VIGNETTE = 0.28;
-const vec2  VIGNETTE_RANGE = vec2(0.45, 1.05);
+const float HIGHLIGHT_MUTE = 0.18; // pull of near-neutral bright tones toward paper * 0.92
+const vec2  MUTE_SAT = vec2(0.12, 0.35); // saturated highlights (the yellow background) keep their colour
+const float VIGNETTE = 0.12;
+const vec2  VIGNETTE_RANGE = vec2(0.55, 1.1);
 const float GRAIN = 0.03;
 
 uint pcg(uint v) {
@@ -44,7 +46,9 @@ void main() {
 
   float y = lumaOf(col);
   col = mix(col, max(col, uNavy), SHADOW_NAVY * (1.0 - smoothstep(0.0, 0.35, y)));
-  col = mix(col, uPaper * 0.92, HIGHLIGHT_MUTE * smoothstep(0.7, 1.0, y));
+  float sat = max(col.r, max(col.g, col.b)) - min(col.r, min(col.g, col.b));
+  float mute = HIGHLIGHT_MUTE * (1.0 - smoothstep(MUTE_SAT.x, MUTE_SAT.y, sat));
+  col = mix(col, uPaper * 0.92, mute * smoothstep(0.7, 1.0, y));
 
   float r = length(vUv - 0.5) * 1.41421356;
   col *= 1.0 - VIGNETTE * smoothstep(VIGNETTE_RANGE.x, VIGNETTE_RANGE.y, r);

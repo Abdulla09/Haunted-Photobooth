@@ -19,8 +19,8 @@ export interface FrameState {
   twos: number;
   mode: Mode;
   /**
-   * Monster_Mode background: true = the comic room (defocused, navy /
-   * blue posterize, halftone, soft ink); false = the plain mirrored camera
+   * Monster_Mode background: true = the bright yellow comic background
+   * (sunburst behind the head, bold halftone, faint room shapes); false = the plain mirrored camera
    * image (the shared print grade still runs over it).
    */
   backgroundEffect: boolean;

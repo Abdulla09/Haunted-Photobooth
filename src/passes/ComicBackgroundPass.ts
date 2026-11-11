@@ -10,14 +10,20 @@ import vert from '../shaders/fullscreen.vert.glsl?raw';
 import halftoneSrc from '../shaders/halftone.glsl?raw';
 import bgFrag from '../shaders/comic_bg.frag.glsl?raw';
 import feedFrag from '../shaders/feed.frag.glsl?raw';
-import { halftoneCellPx } from './comicMath.ts';
+import { burstCenterUv, halftoneCellPx, SUNBURST_RAYS } from './comicMath.ts';
 import type { FrameState, RenderPass } from './Pass.ts';
 
+/** Background halftone period relative to the figure's (bolder dots). */
+const BG_CELL_SCALE = 2.4;
+/** Per-render easing of the burst centre toward the head. */
+const CENTER_EASE = 0.35;
+
 /**
- * Comic room: the mirrored camera colour at 1/4 res, then comic_bg.frag.glsl
- * (light defocus, navy / blue / paper posterize, halftone, soft ink). Opaque
- * output. With frame.backgroundEffect off it only copies the mirrored camera
- * image (the shared colour grade still runs over it).
+ * Bright comic background: the mirrored camera colour at 1/4 res (only for
+ * faint room shapes), then comic_bg.frag.glsl (yellow radial field, sunburst
+ * centred behind the head, bold orange halftone). Opaque output. With
+ * frame.backgroundEffect off it only copies the mirrored camera image (the
+ * shared colour grade still runs over it).
  */
 export class ComicBackgroundPass implements RenderPass {
   readonly name = 'comic-background';
@@ -26,6 +32,7 @@ export class ComicBackgroundPass implements RenderPass {
   private feed!: Program;
   private quad!: Quad;
   private q: Target | null = null;
+  private center: [number, number] | null = null;
   private readonly pickTarget: (frame: FrameState) => Target | null;
 
   constructor(pickTarget: (frame: FrameState) => Target | null = () => null) {
@@ -67,7 +74,13 @@ export class ComicBackgroundPass implements RenderPass {
     // 1. Mirrored colour -> 1/4 res.
     this.drawFeed(frame, this.q);
 
-    // 2. Comic room into the destination.
+    // 2. Burst centre eases toward the head (no jump when tracking drops).
+    const [tx, ty] = burstCenterUv(frame.head);
+    if (!this.center) this.center = [tx, ty];
+    this.center[0] += (tx - this.center[0]) * CENTER_EASE;
+    this.center[1] += (ty - this.center[1]) * CENTER_EASE;
+
+    // 3. Bright comic background into the destination.
     const res: [number, number] = target ? [target.w, target.h] : [w, h];
     GlState.begin(gl, target, 'off', frame.size);
     const p = this.bg;
@@ -76,11 +89,13 @@ export class ComicBackgroundPass implements RenderPass {
     gl.bindTexture(gl.TEXTURE_2D, this.q.tex);
     p.setInt('uColor', 0);
     p.setFloat('uQTexel', [1 / this.q.w, 1 / this.q.h]);
-    p.setFloat('uCell', halftoneCellPx(res[1]));
-    p.setFloat('uInk', SPIDER_VEC3.ink);
-    p.setFloat('uNavy', SPIDER_VEC3.navy);
-    p.setFloat('uBlue', SPIDER_VEC3.blue);
-    p.setFloat('uPaper', SPIDER_VEC3.paper);
+    p.setFloat('uRes', res);
+    p.setFloat('uCenter', this.center);
+    p.setFloat('uCell', halftoneCellPx(res[1]) * BG_CELL_SCALE);
+    p.setFloat('uRays', SUNBURST_RAYS);
+    p.setFloat('uCore', SPIDER_VEC3.yellow);
+    p.setFloat('uEdge', SPIDER_VEC3.orange);
+    p.setFloat('uDot', SPIDER_VEC3.dotOrange);
     this.quad.draw();
     gl.bindTexture(gl.TEXTURE_2D, null);
   }

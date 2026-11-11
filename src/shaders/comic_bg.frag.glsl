@@ -1,71 +1,82 @@
 #version 300 es
 precision highp float;
 
-// Comic room: the real room kept recognisable, lightly defocused (1/4-res
-// mirrored colour + a 9-tap tent here), darker and bluer than the person:
-// 3 posterized tones (deep navy shadows, a blue-tinted midtone that keeps a
-// little of the room's hue, muted paper highlights), fine halftone dots in
-// the midtones, soft ink lines on strong luminance edges. Opaque.
+// Bright comic background (Spider-Verse panel): a saturated yellow field,
+// brightest behind the head and warming to orange-yellow at the edges, a
+// crisp sunburst of alternating light / dark rays from that centre, bold
+// 45-degree orange halftone dots that grow toward the edges, and the room
+// only as faint flat posterized shapes tinted toward deep orange (never
+// grey, so the field stays vibrant). Ink comes from the figure's outlines. Everything is evaluated per output pixel with analytic AA, so it
+// stays crisp. Opaque. The shared grade adds the misregistration.
 // uv: x right, y up. halftone.glsl is inserted after the header.
 
 uniform sampler2D uColor;  // 1/4 res, mirrored camera colour, GL orientation
 uniform vec2 uQTexel;      // 1 / quarter-res size
-uniform float uCell;       // halftone period, output px
-uniform vec3 uInk;
-uniform vec3 uNavy;
-uniform vec3 uBlue;
-uniform vec3 uPaper;
+uniform vec2 uRes;         // output size, px
+uniform vec2 uCenter;      // burst centre, uv
+uniform float uCell;       // bold halftone period, output px
+uniform float uRays;       // sunburst ray count (comicMath.SUNBURST_RAYS)
+uniform vec3 uCore;        // centre yellow
+uniform vec3 uEdge;        // edge orange-yellow
+uniform vec3 uDot;         // halftone dot orange
 in vec2 vUv;
 out vec4 outColor;
 
-const vec2  TONE_EDGES = vec2(0.3, 0.68);   // luminance thresholds
-const vec3  TONES = vec3(0.0, 0.55, 0.85);  // mix positions: navy, blue mid, paper
-const float HUE_KEEP = 0.5;                 // share of the room's own colour in the midtone
-const float HIGHLIGHT_DIM = 0.72;           // muted highlights
-const float HT_DOT = 0.62;                  // dot luminance factor in the midtones
-const float HT_TONE = 0.7;
-const vec2  EDGE = vec2(0.07, 0.14);        // gradient magnitude -> ink
-const float EDGE_ALPHA = 0.4;
+const float HT_TAU_INV = 0.15915494;
+const vec3  GLOW = vec3(1.0, 0.95, 0.62);   // hot centre tint
+const float GLOW_R = 0.16;                  // glow radius, frame heights
+const float EDGE_R = 0.95;                  // core -> edge distance, frame heights
+const float RAY_DARK = 0.42;                // dark ray: mix toward the dot orange
+const float RAY_FADE = 0.06;                // rays fade in from the centre
+const vec2  DOT_TONE = vec2(0.97, 0.62);    // paper coverage at centre / edge
+const vec2  DOT_RANGE = vec2(0.15, 1.0);
+const vec2  ROOM_EDGES = vec2(0.25, 0.45);  // luminance thresholds
+const vec3  ROOM_TINT = vec3(0.22, 0.09, 0.0); // share of deep orange per room tone
+const float ROOM_DEEP = 0.9;                // deep orange = dot orange * this
 
 float lumaOf(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 
-vec3 soft(vec2 uv) {
+float roomLuma(vec2 uv) {
   vec2 d = uQTexel;
-  vec3 s = 4.0 * texture(uColor, uv).rgb;
-  s += 2.0 * (texture(uColor, uv + vec2(d.x, 0.0)).rgb + texture(uColor, uv - vec2(d.x, 0.0)).rgb
-            + texture(uColor, uv + vec2(0.0, d.y)).rgb + texture(uColor, uv - vec2(0.0, d.y)).rgb);
-  s += texture(uColor, uv + d).rgb + texture(uColor, uv - d).rgb
-     + texture(uColor, uv + vec2(d.x, -d.y)).rgb + texture(uColor, uv + vec2(-d.x, d.y)).rgb;
-  return s / 16.0;
+  float y = 2.0 * lumaOf(texture(uColor, uv).rgb);
+  y += lumaOf(texture(uColor, uv + vec2(d.x, d.y)).rgb) + lumaOf(texture(uColor, uv - vec2(d.x, d.y)).rgb);
+  y += lumaOf(texture(uColor, uv + vec2(d.x, -d.y)).rgb) + lumaOf(texture(uColor, uv + vec2(-d.x, d.y)).rgb);
+  return y / 6.0;
 }
 
 float band(float y, float t) {
-  float aa = max(fwidth(y) * 0.6, 2e-3);
+  float aa = max(fwidth(y) * 0.6, 4e-3);
   return smoothstep(t - aa, t + aa, y);
 }
 
 void main() {
-  vec2 uv = vUv;
   vec2 px = gl_FragCoord.xy;
-  vec3 c = soft(uv);
-  float y = lumaOf(c);
+  vec2 d = px - uCenter * uRes;
+  float len = max(length(d), 1.0);
+  float r = len / uRes.y;                  // distance in frame heights
 
-  float b1 = band(y, TONE_EDGES.x), b2 = band(y, TONE_EDGES.y);
-  vec3 grey = vec3(y);
-  vec3 hue = c - grey;                       // the room's own chroma
-  vec3 shadow = uNavy * (0.6 + 0.8 * y);
-  vec3 mid = mix(uBlue, uBlue * (1.0 + 2.0 * hue), HUE_KEEP) * (0.75 + 0.5 * y);
-  vec3 high = uPaper * HIGHLIGHT_DIM + hue * 0.25;
-  vec3 col = mix(mix(shadow, mid, b1), high, b2);
-  // Halftone in the midtones.
-  float midBand = b1 * (1.0 - b2);
-  col = mix(col, mix(col * HT_DOT, col, htCoverage(HT_TONE, px, uCell)), midBand);
+  // Radial yellow field + hot centre.
+  vec3 base = mix(uCore, uEdge, smoothstep(0.0, EDGE_R, r));
+  base = mix(base, GLOW, 0.7 * (1.0 - smoothstep(0.0, GLOW_R, r)));
 
-  // Soft ink on strong edges of the defocused room.
-  vec2 d = 2.0 * uQTexel;
-  float gx = lumaOf(texture(uColor, uv + vec2(d.x, 0.0)).rgb) - lumaOf(texture(uColor, uv - vec2(d.x, 0.0)).rgb);
-  float gy = lumaOf(texture(uColor, uv + vec2(0.0, d.y)).rgb) - lumaOf(texture(uColor, uv - vec2(0.0, d.y)).rgb);
-  col = mix(col, uInk, EDGE_ALPHA * smoothstep(EDGE.x, EDGE.y, length(vec2(gx, gy))));
+  // Sunburst: wedge phase with analytic AA (d phase / d px = rays / (tau len)),
+  // so the atan seam never shows.
+  float phase = (atan(d.y, d.x) * HT_TAU_INV + 0.5) * uRays;
+  float tri = abs(fract(phase) - 0.5);
+  float aa = uRays * HT_TAU_INV / len * 0.75;
+  float light = smoothstep(0.25 + aa, 0.25 - aa, tri);
+  float rays = smoothstep(0.0, RAY_FADE, r);
+  vec3 col = mix(base, mix(base, uDot, RAY_DARK), (1.0 - light) * rays);
+
+  // Bold halftone, dots grow toward the edges.
+  float tone = mix(DOT_TONE.x, DOT_TONE.y, smoothstep(DOT_RANGE.x, DOT_RANGE.y, r));
+  col = mix(uDot * mix(0.92, 1.0, light), col, htCoverage(tone, px, uCell));
+
+  // Faint flat room shapes (multiply).
+  float y = roomLuma(vUv);
+  float b1 = band(y, ROOM_EDGES.x), b2 = band(y, ROOM_EDGES.y);
+  float k = mix(mix(ROOM_TINT.x, ROOM_TINT.y, b1), ROOM_TINT.z, b2);
+  col = mix(col, uDot * ROOM_DEEP, k);
 
   outColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }
