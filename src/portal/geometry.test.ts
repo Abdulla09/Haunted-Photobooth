@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { Landmark } from '../inference/HandTracker.ts';
 import {
   alignCycle,
+  centroid,
   extractCorners,
   fromGl,
   INDEX_TIP,
@@ -1025,5 +1026,80 @@ describe('Property 24: TypeScript and GLSL Point_In_Quad_Test agree', () => {
     expect(normalizeGlsl(src)).toBe(normalizeGlsl(POINT_IN_QUAD_GLSL_CANONICAL));
     // The normaliser removes comments and whitespace only.
     expect(normalizeGlsl('a /* x */ b // y\n  c')).toBe('abc');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Property 25
+// ---------------------------------------------------------------------------
+
+/** Axis-aligned bounding box of a quad. */
+function bbox(q: Quad): { minX: number; maxX: number; minY: number; maxY: number } {
+  const xs = q.map((p) => p.x);
+  const ys = q.map((p) => p.y);
+  return { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
+}
+
+/**
+ * A point strictly outside the bounding box of q: past one side by m · 2^-e (m in 1..1000, e in
+ * 0..40, so from about 1e-12 up to 1000 box units), with the other coordinate anywhere from one box
+ * size before to one box size past the box (1/1000 steps). Integer-derived.
+ */
+function outsideBoxPoint(q: Quad): fc.Arbitrary<Vec2> {
+  const b = bbox(q);
+  const w = b.maxX - b.minX;
+  const h = b.maxY - b.minY;
+  return fc
+    .record({
+      side: fc.nat(3),
+      m: fc.integer({ min: 1, max: 1000 }),
+      e: fc.integer({ min: 0, max: 40 }),
+      t: fc.integer({ min: -1000, max: 2000 }),
+    })
+    .map(({ side, m, e, t }) => {
+      const scale = side < 2 ? w : h;
+      const off = m * 2 ** -e * Math.max(scale, 1e-6);
+      const ox = b.minX + (w * t) / 1000;
+      const oy = b.minY + (h * t) / 1000;
+      if (side === 0) return { x: b.minX - off, y: oy };
+      if (side === 1) return { x: b.maxX + off, y: oy };
+      if (side === 2) return { x: ox, y: b.minY - off };
+      return { x: ox, y: b.maxY + off };
+    })
+    .filter((p) => p.x < b.minX || p.x > b.maxX || p.y < b.minY || p.y > b.maxY);
+}
+
+/** Non-zero-area convex quads: Convex_Order quads, GL_Space quads on canvases up to 3840 x 2160, dyadic rectangles. */
+const nonZeroConvexQuad: fc.Arbitrary<Quad> = fc.oneof(
+  orderedConvexQuad,
+  fc
+    .record({ w: fc.integer({ min: 16, max: 3840 }), h: fc.integer({ min: 16, max: 2160 }) })
+    .chain((size) => glConvexQuad(size)),
+  pow2Rect.map((r) => r.q),
+);
+
+describe('Property 25: Centroid inside, outside the bounding box outside', () => {
+  // Feature: portal-gesture, Property 25: Centroid inside, outside the bounding box outside
+  it('pointInQuad(centroid(q), q) is true for every corner order of a non-zero-area convex quad', () => {
+    fc.assert(
+      fc.property(nonZeroConvexQuad, (q) => {
+        fc.pre(strictlyConvex(q) && signedArea2(q) !== 0);
+        for (const o of allOrders(q)) expect(pointInQuad(centroid(o), o)).toBe(true);
+      }),
+      { numRuns: 500 },
+    );
+  });
+
+  it('pointInQuad is false for every point strictly outside the axis-aligned bounding box, in every corner order', () => {
+    fc.assert(
+      fc.property(
+        nonZeroConvexQuad.chain((q) => outsideBoxPoint(q).map((p) => ({ q, p }))),
+        ({ q, p }) => {
+          fc.pre(strictlyConvex(q) && signedArea2(q) !== 0);
+          for (const o of allOrders(q)) expect(pointInQuad(p, o)).toBe(false);
+        },
+      ),
+      { numRuns: 500 },
+    );
   });
 });
