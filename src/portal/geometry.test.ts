@@ -8,6 +8,8 @@ import {
   INDEX_TIP,
   mirror,
   orderCorners,
+  pointInQuad,
+  scaleQuad,
   signedArea2,
   THUMB_TIP,
   toGl,
@@ -776,5 +778,115 @@ describe('Property 17: validator matches the reference rules', () => {
     // Bow-tie of good size (area 0.2) and aspect (≈ 0.42): not-convex.
     const bow: Quad = [{ x: 0, y: 0 }, { x: 1, y: 1 }, { x: 1, y: 0 }, { x: 0, y: 0.6 }];
     expect(validateQuad(bow, 0.02, 0.25)).toEqual({ ok: false, reason: 'not-convex' });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Property 23
+// ---------------------------------------------------------------------------
+
+/** Reversed corner order: [q0, q3, q2, q1] (same cycle, opposite winding). */
+function reverseQuad(q: Quad): Quad {
+  return [q[0], q[3], q[2], q[1]];
+}
+
+/** The quad in all 8 corner orders: 4 rotations of each winding. */
+function allOrders(q: Quad): Quad[] {
+  const out: Quad[] = [];
+  for (const w of [q, reverseQuad(q)]) for (let k = 0; k < 4; k++) out.push(rotate(w, k));
+  return out;
+}
+
+/** Point a + (b - a) * t / 256 on segment a→b, t in [0, 256]. Exact for dyadic a, b. */
+function onSegment(a: Vec2, b: Vec2, t: number): Vec2 {
+  return { x: a.x + ((b.x - a.x) * t) / 256, y: a.y + ((b.y - a.y) * t) / 256 };
+}
+
+/** Four collinear dyadic points (some may coincide): exact zero area. */
+const collinearDyadicQuad: fc.Arbitrary<Quad> = fc
+  .tuple(dyadicPoint, dyadicPoint, fc.array(fc.integer({ min: -256, max: 256 }), { minLength: 4, maxLength: 4 }))
+  .map(([a, b, ts]) => ts.map((t) => onSegment(a, b, t)) as unknown as Quad);
+
+describe('Property 23: Point_In_Quad_Test is winding-independent and edge-inclusive', () => {
+  // Feature: portal-gesture, Property 23: Point_In_Quad_Test is winding-independent and edge-inclusive
+  it('gives the same result for every rotation and both windings of an exact (dyadic) quad', () => {
+    fc.assert(
+      fc.property(fc.oneof(dyadicQuad, pow2Rect.map((r) => r.q)), dyadicPoint, (q, p) => {
+        const expected = pointInQuad(p, q);
+        for (const o of allOrders(q)) expect(pointInQuad(p, o)).toBe(expected);
+      }),
+      { numRuns: 500 },
+    );
+  });
+
+  it('gives the same result for every corner order of a convex quad when the point is not on an edge', () => {
+    fc.assert(
+      fc.property(orderedConvexQuad, gridPoint, (q, p) => {
+        // Points within 1e-9 of an edge line may round differently per winding; skip only the comparison.
+        const nearEdge = [0, 1, 2, 3].some((i) => Math.abs(orient(q[i], q[(i + 1) % 4], p)) < 1e-9);
+        const expected = pointInQuad(p, q);
+        if (!nearEdge) for (const o of allOrders(q)) expect(pointInQuad(p, o)).toBe(expected);
+        // Corners lie on two edges and are always inside, in every order.
+        for (const o of allOrders(q)) for (const c of q) expect(pointInQuad(c, o)).toBe(true);
+      }),
+      RUNS,
+    );
+  });
+
+  it('counts corners, edge midpoints and every exact edge point of a dyadic rectangle as inside', () => {
+    fc.assert(
+      fc.property(pow2Rect, fc.nat(3), fc.integer({ min: 0, max: 256 }), ({ q }, edge, t) => {
+        const a = q[edge];
+        const b = q[(edge + 1) % 4];
+        const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+        const pts = [a, b, mid, onSegment(a, b, t)];
+        for (const o of allOrders(q)) for (const p of pts) expect(pointInQuad(p, o)).toBe(true);
+        // Just outside the edge (by 2^-20 along the outward normal) is outside.
+        const cx = (q[0].x + q[2].x) / 2;
+        const cy = (q[0].y + q[2].y) / 2;
+        const d = 2 ** -20;
+        const out = {
+          x: mid.x + (mid.x === cx ? 0 : Math.sign(mid.x - cx) * d),
+          y: mid.y + (mid.y === cy ? 0 : Math.sign(mid.y - cy) * d),
+        };
+        for (const o of allOrders(q)) expect(pointInQuad(out, o)).toBe(false);
+      }),
+      RUNS,
+    );
+  });
+
+  it('counts exact edge points of any convex dyadic quad as inside', () => {
+    // Snap a convex quad to the 1/256 grid; keep it only when it stays strictly convex (exact arithmetic).
+    const snapped = orderedConvexQuad.map(
+      (q) => q.map((p) => ({ x: Math.round(p.x * 256) / 256, y: Math.round(p.y * 256) / 256 })) as unknown as Quad,
+    );
+    fc.assert(
+      fc.property(snapped, fc.nat(3), fc.integer({ min: 0, max: 256 }), (q, edge, t) => {
+        const convex = [0, 1, 2, 3].every((i) => turn(q[i], q[(i + 1) % 4], q[(i + 2) % 4]) > 0);
+        if (!convex) return;
+        const p = onSegment(q[edge], q[(edge + 1) % 4], t);
+        for (const o of allOrders(q)) expect(pointInQuad(p, o)).toBe(true);
+      }),
+      RUNS,
+    );
+  });
+
+  it('returns false for every point of a zero-area quad, including scaleQuad(q, 0) (10.8)', () => {
+    fc.assert(
+      fc.property(
+        fc.oneof(orderedConvexQuad.map((q) => scaleQuad(q, 0)), collinearDyadicQuad),
+        fc.oneof(dyadicPoint, gridPoint),
+        fc.nat(3),
+        (q, p, k) => {
+          expect(signedArea2(q)).toBe(0);
+          for (const o of allOrders(q)) {
+            expect(pointInQuad(p, o)).toBe(false);
+            // Not even the quad's own corners.
+            expect(pointInQuad(q[k], o)).toBe(false);
+          }
+        },
+      ),
+      RUNS,
+    );
   });
 });
