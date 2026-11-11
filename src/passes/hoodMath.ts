@@ -30,7 +30,7 @@ export const FACE_OVAL_COUNT = FACE_OVAL.length;
 /** Hood region, in face heights (landmark 10 to 152). */
 export const HOOD = {
   /** Outward expansion of the face oval (cheek height and above). */
-  expand: 0.22,
+  expand: 0.12,
   /** Expansion below the chin (the neck keeps the coat material). */
   expandChin: 0.03,
   /** Upward copy of the oval over the forehead / hair. */

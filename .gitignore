@@ -25,3 +25,5 @@ dist-ssr
 
 # Copied MediaPipe WASM
 public/mediapipe
+# Source art (large; converted by scripts/build-mask-asset.mjs into public/models)
+assets-src/

@@ -1,0 +1,61 @@
+{
+ "version": 1,
+ "units": "cm",
+ "note": "Head mesh of \"Spider-Man\" by Kuzzy (CC-BY-4.0), +Y up, see noir_mask.LICENSE.txt",
+ "vertexCount": 11096,
+ "indexCount": 65016,
+ "indexType": "uint16",
+ "uvType": "unorm16",
+ "layout": {
+  "positions": {
+   "byteOffset": 0,
+   "byteLength": 133152
+  },
+  "normals": {
+   "byteOffset": 133152,
+   "byteLength": 133152
+  },
+  "uvs": {
+   "byteOffset": 266304,
+   "byteLength": 44384
+  },
+  "indices": {
+   "byteOffset": 310688,
+   "byteLength": 130032
+  }
+ },
+ "bounds": {
+  "min": [
+   -11.228,
+   149.609,
+   -32.718
+  ],
+  "max": [
+   11.226,
+   186.566,
+   -4.012
+  ]
+ },
+ "anchors": {
+  "eyeL": [
+   5.327,
+   170.371,
+   -7.581
+  ],
+  "eyeR": [
+   -5.328,
+   170.375,
+   -7.581
+  ],
+  "noseTip": [
+   -0.001,
+   166.513,
+   -4.012
+  ],
+  "chin": [
+   -0.001,
+   156.48,
+   -6.899
+  ]
+ }
+}
