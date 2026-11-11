@@ -100,7 +100,7 @@ const float NECK_TERMINATOR = 0.6;         // dot(n, L) above this prints coal
 const float HOOD_SOFT     = 1.5;      // terminator half-width in fwidth(t) units (~3 px)
 const float HOOD_UNION_K  = 0.12;     // smooth-union radius, face heights
 const vec2  HOOD_SIDE_DARK = vec2(0.12, 0.3); // the far sides of the head (ellipsoid u.z) turn to shadow
-const float HOOD_EXPAND_TOP = 0.12;   // oval expansion over the forehead / crown, face heights
+const float HOOD_EXPAND_TOP = 0.05;   // oval expansion over the temples / forehead / crown, face heights
 const vec2  HOOD_OUT_TOP  = vec2(0.8, 0.92); // outside the person mask, hood + backfill fade out over this face height (under the brim)
 // Sculpted head relief, unit-sphere units (u: x right, y up; eye line u.y ~ 0.22,
 // nose tip ~ -0.07, mouth ~ -0.33, chin ~ -0.6).
@@ -238,8 +238,9 @@ vec3 hoodCoverage(vec2 p) {
   vec2 up = uHoodShape.yz;
   float yl = dot(p - uHoodPoly[18], up) / H;              // 0 at the chin (152), 1 at the forehead top
   // Widest at cheek / goggle height, narrower over the crown (stays under the hat).
+  // Pulled in over the temples (goggle height up to the brim) so it never bulges out beside the hat.
   float ex = mix(uHoodParams.y, uHoodParams.x, smoothstep(0.0, 0.35, yl));
-  ex = mix(ex, HOOD_EXPAND_TOP, smoothstep(0.88, 1.05, yl)) * H;
+  ex = mix(ex, HOOD_EXPAND_TOP, smoothstep(0.5, 0.8, yl)) * H;
   float d1 = sdOval(p) - ex;
   float d2 = sdOval(p - up * (uHoodParams.z * H)) - HOOD_EXPAND_TOP * H;
   float d = smin(d1, d2, HOOD_UNION_K * H);

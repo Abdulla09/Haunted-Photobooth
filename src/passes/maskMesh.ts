@@ -60,8 +60,13 @@ export const MASK_RIM_EXPAND = 0.06;
 /** Neighbour-averaging rounds on the vertex normals (removes landmark bumps). */
 export const MASK_NORMAL_SMOOTHING = 3;
 
+/** Canonical face width (landmarks 234 to 454), cm: scale of the web coordinates. */
+export const MASK_FACE_WIDTH_CM = 15.32;
+
 const FACE_SIDE_A = 234;
 const FACE_SIDE_B = 454;
+const FOREHEAD = 10;
+const CHIN = 152;
 
 export interface FaceModel {
   /** 468 * 3 canonical positions, cm (+x toward the subject's left, +y up, +z out of the face). */
@@ -147,6 +152,16 @@ export class MaskGeometry {
   readonly indices: Uint16Array;
   readonly positions = new Float32Array(MASK_VERTEX_COUNT * 3);
   readonly normals = new Float32Array(MASK_VERTEX_COUNT * 3);
+  /**
+   * 468 * 3 face-local web coordinates, cm: origin at the nose bridge
+   * (MASK_WEB_CENTER), x toward screen-right (234), y up (chin 152 ->
+   * forehead 10, orthogonalized), z toward the viewer; scaled so the
+   * 234-454 distance is MASK_FACE_WIDTH_CM. A rigid (+ uniform scale)
+   * function of the final positions, so it interpolates over the real
+   * surface without the distortion of the canonical UV unwrap.
+   */
+  readonly webCoords = new Float32Array(MASK_VERTEX_COUNT * 3);
+  private readonly frame = new Float64Array(10);
   private readonly adj: { start: Uint32Array; list: Uint16Array };
   private readonly smooth: Uint16Array;
   private readonly scratch: Float32Array;
@@ -175,10 +190,51 @@ export class MaskGeometry {
     this.closeMouth();
     this.relax();
     this.closeMouth(); // relaxation moves the two lips separately: snap again
+    if (!this.webFrame()) return false;
     this.expandRim();
     computeNormals(P, this.indices, this.normals);
     this.smoothNormals();
+    this.applyWebFrame();
     return true;
+  }
+
+  /** Face-local frame (view space: x, -y, -z of px) from the unexpanded rim and the chin / forehead. */
+  private webFrame(): boolean {
+    const P = this.positions;
+    const F = this.frame;
+    const v = (a: number, b: number, k: number): number => (P[a * 3 + k] - P[b * 3 + k]) * (k === 0 ? 1 : -1);
+    let xx = v(FACE_SIDE_A, FACE_SIDE_B, 0), xy = v(FACE_SIDE_A, FACE_SIDE_B, 1), xz = v(FACE_SIDE_A, FACE_SIDE_B, 2);
+    const fw = Math.hypot(xx, xy, xz);
+    if (!(fw > 1e-6)) return false;
+    xx /= fw; xy /= fw; xz /= fw;
+    let yx = v(FOREHEAD, CHIN, 0), yy = v(FOREHEAD, CHIN, 1), yz = v(FOREHEAD, CHIN, 2);
+    const d = yx * xx + yy * xy + yz * xz;
+    yx -= d * xx; yy -= d * xy; yz -= d * xz;
+    const yl = Math.hypot(yx, yy, yz);
+    if (!(yl > 1e-6)) return false;
+    yx /= yl; yy /= yl; yz /= yl;
+    F[0] = xx; F[1] = xy; F[2] = xz;
+    F[3] = yx; F[4] = yy; F[5] = yz;
+    // z = x cross y (toward the viewer).
+    F[6] = xy * yz - xz * yy;
+    F[7] = xz * yx - xx * yz;
+    F[8] = xx * yy - xy * yx;
+    F[9] = MASK_FACE_WIDTH_CM / fw;
+    return true;
+  }
+
+  private applyWebFrame(): void {
+    const P = this.positions;
+    const F = this.frame;
+    const W = this.webCoords;
+    const c = MASK_WEB_CENTER * 3;
+    const s = F[9];
+    for (let i = 0; i < MASK_VERTEX_COUNT; i++) {
+      const dx = P[i * 3] - P[c], dy = -(P[i * 3 + 1] - P[c + 1]), dz = -(P[i * 3 + 2] - P[c + 2]);
+      W[i * 3] = (dx * F[0] + dy * F[1] + dz * F[2]) * s;
+      W[i * 3 + 1] = (dx * F[3] + dy * F[4] + dz * F[5]) * s;
+      W[i * 3 + 2] = (dx * F[6] + dy * F[7] + dz * F[8]) * s;
+    }
   }
 
   /**

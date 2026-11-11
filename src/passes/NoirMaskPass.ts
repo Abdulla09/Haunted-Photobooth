@@ -11,7 +11,7 @@ import halftoneSrc from '../shaders/halftone.glsl?raw';
 import maskVert from '../shaders/noir_mask.vert.glsl?raw';
 import maskFrag from '../shaders/noir_mask.frag.glsl?raw';
 import compositeFrag from '../shaders/noir_hat_composite.frag.glsl?raw';
-import { MASK_VERTEX_COUNT, MASK_WEB_CENTER, MaskGeometry, parseFaceObj } from './maskMesh.ts';
+import { MASK_VERTEX_COUNT, MaskGeometry, parseFaceObj } from './maskMesh.ts';
 import { halftoneCellPx } from './noirMath.ts';
 import type { FrameState, RenderPass } from './Pass.ts';
 
@@ -28,7 +28,8 @@ function normalize3(v: [number, number, number]): [number, number, number] {
  * Spider-Noir fabric mask: MediaPipe's canonical face mesh (468 vertices)
  * placed on the tracked landmarks (maskMesh.MaskGeometry: lips and nose
  * wings smoothed away, mouth closed, rim expanded, smooth CPU normals),
- * toon-shaded with the web printed in UV space (noir_mask.frag.glsl).
+ * toon-shaded with the web printed in face-local coordinates projected on a
+ * cylinder around the face (MaskGeometry.webCoords, noir_mask.frag.glsl).
  *
  * Drawn after the figure (whose SDF hood is the black head behind it) and
  * the collar, before the goggles and the hat. Same scheme as NoirHatPass: a
@@ -48,6 +49,7 @@ export class NoirMaskPass implements RenderPass {
   private posBuf: WebGLBuffer | null = null;
   private nrmBuf: WebGLBuffer | null = null;
   private uvBuf: WebGLBuffer | null = null;
+  private webBuf: WebGLBuffer | null = null;
   private idxBuf: WebGLBuffer | null = null;
   private msFbo: WebGLFramebuffer | null = null;
   private msColor: WebGLRenderbuffer | null = null;
@@ -55,12 +57,10 @@ export class NoirMaskPass implements RenderPass {
   private resolve: Target | null = null;
   private fbW = 0;
   private fbH = 0;
-  private readonly webCenter: [number, number];
   private readonly pickTarget: (frame: FrameState) => Target | null;
 
   constructor(pickTarget: (frame: FrameState) => Target | null = () => null) {
     this.pickTarget = pickTarget;
-    this.webCenter = [this.geo.uvs[MASK_WEB_CENTER * 2], this.geo.uvs[MASK_WEB_CENTER * 2 + 1]];
   }
 
   init(ctx: GlContext): void {
@@ -74,12 +74,14 @@ export class NoirMaskPass implements RenderPass {
     const pos = gl.createBuffer();
     const nrm = gl.createBuffer();
     const uv = gl.createBuffer();
+    const web = gl.createBuffer();
     const idx = gl.createBuffer();
-    if (!vao || !pos || !nrm || !uv || !idx) throw new Error('noir-mask: failed to create buffers');
+    if (!vao || !pos || !nrm || !uv || !web || !idx) throw new Error('noir-mask: failed to create buffers');
     this.vao = vao;
     this.posBuf = pos;
     this.nrmBuf = nrm;
     this.uvBuf = uv;
+    this.webBuf = web;
     this.idxBuf = idx;
     gl.bindVertexArray(vao);
     const attrib = (loc: number, buf: WebGLBuffer, data: Float32Array | number, size: number, usage: number): void => {
@@ -92,6 +94,7 @@ export class NoirMaskPass implements RenderPass {
     attrib(0, pos, MASK_VERTEX_COUNT * 3 * 4, 3, gl.DYNAMIC_DRAW);
     attrib(1, nrm, MASK_VERTEX_COUNT * 3 * 4, 3, gl.DYNAMIC_DRAW);
     attrib(2, uv, this.geo.uvs, 2, gl.STATIC_DRAW);
+    attrib(3, web, MASK_VERTEX_COUNT * 3 * 4, 3, gl.DYNAMIC_DRAW);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idx);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, this.geo.indices, gl.STATIC_DRAW);
     gl.bindVertexArray(null);
@@ -153,6 +156,8 @@ export class NoirMaskPass implements RenderPass {
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.geo.positions);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.nrmBuf);
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.geo.normals);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.webBuf);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.geo.webCoords);
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
 
     // 1. Mesh into the MSAA buffer (depth test, back faces culled).
@@ -177,7 +182,6 @@ export class NoirMaskPass implements RenderPass {
     p.setFloat('uResolution', [w, h]);
     p.setFloat('uLightDir', LIGHT_DIR);
     p.setFloat('uCell', halftoneCellPx(h));
-    p.setFloat('uWebCenter', this.webCenter);
     p.setFloat('uBlack', NOIR_VEC3.black);
     p.setFloat('uInk', NOIR_VEC3.ink);
     p.setFloat('uCoal', NOIR_VEC3.coal);
@@ -220,8 +224,8 @@ export class NoirMaskPass implements RenderPass {
     const gl = this.ctx.gl;
     this.freeBuffers();
     if (this.vao) gl.deleteVertexArray(this.vao);
-    for (const b of [this.posBuf, this.nrmBuf, this.uvBuf, this.idxBuf]) if (b) gl.deleteBuffer(b);
-    this.vao = this.posBuf = this.nrmBuf = this.uvBuf = this.idxBuf = null;
+    for (const b of [this.posBuf, this.nrmBuf, this.uvBuf, this.webBuf, this.idxBuf]) if (b) gl.deleteBuffer(b);
+    this.vao = this.posBuf = this.nrmBuf = this.uvBuf = this.webBuf = this.idxBuf = null;
     this.program.dispose();
     this.composite.dispose();
     this.quad.dispose();

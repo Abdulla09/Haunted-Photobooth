@@ -38,9 +38,12 @@ const float STRAP_HALF_END = 0.17;          // ... and at the ear
 const float EDGE_HL_PX = 1.2;               // faint steel edge toward the light
 const vec2  LIGHT_SCREEN = vec2(-0.6, 0.8); // key light direction on screen (upper left)
 // --- Glass ---
-const vec3  GLASS      = vec3(0.7686);      // #C4C4C4 matte
-const vec3  GLASS_DARK = vec3(0.6039);      // #9A9A9A lower-right rim area
-const vec3  GLASS_DARK_INK = vec3(0.48);    // halftone ink of the darker part
+// Base tones before the grade's S-curve / halation lift them: the graded glass reads ~#C0C0C0,
+// the stripe ~#E0E0E0.
+const vec3  GLASS      = vec3(0.68);        // matte
+const vec3  GLASS_DARK = vec3(0.54);        // lower-right rim area
+const vec3  GLASS_DARK_INK = vec3(0.42);    // halftone ink of the darker part
+const vec3  STRIPE_TONE = vec3(0.8);
 const float STRIPE_ANGLE = 0.6981317;       // 40 deg
 const float STRIPE_OFFSET = 0.36;           // stripe centre toward the upper left, lens radii
 const float STRIPE_HALF = 0.25;             // 25% of the lens width
@@ -86,17 +89,36 @@ void main() {
   vec2 in0 = a0.xy - a0.zw * b0.z * b0.w * uLensAspect * 0.8 + b0.xy * BRIDGE_RAISE * b0.z;
   vec2 in1 = a1.xy - a1.zw * b1.z * b1.w * uLensAspect * 0.8 + b1.xy * BRIDGE_RAISE * b1.z;
   d = min(d, sdCapsule(px, in0, in1, BRIDGE_HALF * rad, BRIDGE_HALF * rad));
+
+  // Straps (a separate layer under the cups): from the outer cup edge straight back along the
+  // eye line toward the ear (the strap end landmark projected on the lens x axis, so it stays
+  // inside the mask rim and never crosses the cheek), clipped to the half-plane beyond the cup's
+  // outer edge: never over the glass or toward the nose.
+  float ds = 1e9;
   for (int i = 0; i < 2; i++) {
     vec4 a = uLensA[i];
     vec4 b = uLensB[i];
-    vec2 outer = a.xy + a.zw * b.z * b.w * uLensAspect * 0.9;
-    vec2 e = uStrap[i];
-    // The strap runs outward only (no strap when the end is not beyond the cup).
-    if (dot(e - outer, a.zw) > 0.0) d = min(d, sdCapsule(px, outer, e, STRAP_HALF * b.z, STRAP_HALF_END * b.z));
+    float reach = b.z * b.w * uLensAspect;           // lens x radius, px
+    vec2 outer = a.xy + a.zw * reach * (1.0 + 0.5 * CUP_OUT);
+    float along = dot(uStrap[i] - outer, a.zw);
+    if (along > 0.5 * STRAP_HALF * b.z) {
+      vec2 e = outer + a.zw * along;
+      float c = sdCapsule(px, outer, e, STRAP_HALF * b.z, STRAP_HALF_END * b.z);
+      float side = (reach * (1.0 + 0.8 * CUP_OUT)) - dot(px - a.xy, a.zw); // < 0 beyond the cup
+      ds = min(ds, max(c, side));
+    }
   }
+  float aaS = max(fwidth(ds), 1e-3) * 0.75;
+  float strap = (1.0 - smoothstep(-aaS, aaS, ds)) * step(ds, 1e8);
+  vec2 gs = vec2(dFdx(ds), dFdy(ds));
+  vec2 ns = length(gs) > 1e-5 ? normalize(gs) : vec2(0.0, 1.0);
+  float sFacing = smoothstep(0.3, 0.85, dot(ns, LIGHT_SCREEN));
+  float sEdge = smoothstep(-EDGE_HL_PX - aaS, -EDGE_HL_PX + aaS, ds) * sFacing;
+  vec3 strapCol = mix(uBlack, uGraphite, sEdge);
+
   float aaD = max(fwidth(d), 1e-3) * 0.75;
   float black = 1.0 - smoothstep(-aaD, aaD, d);
-  // Faint steel edge on the black parts where the outline faces the key light.
+  // Faint steel edge on the cups / bridge where the outline faces the key light.
   vec2 gd = vec2(dFdx(d), dFdy(d));
   vec2 nrm = length(gd) > 1e-5 ? normalize(gd) : vec2(0.0, 1.0);
   float facing = smoothstep(0.3, 0.85, dot(nrm, LIGHT_SCREEN));
@@ -121,9 +143,11 @@ void main() {
   float darkAmt = smoothstep(0.45, 0.92, r) * smoothstep(-0.2, 0.75, dot(dir, normalize(vec2(0.7, -0.7))));
   vec3 darkGlass = htPrint(GLASS_DARK_INK, GLASS, GLASS_DARK.g, px, uCell);
   vec3 glass = mix(GLASS, darkGlass, darkAmt);
-  glass = mix(glass, uPaper, stripe * (1.0 - 0.6 * darkAmt));
+  glass = mix(glass, STRIPE_TONE, stripe * (1.0 - 0.6 * darkAmt));
 
-  vec3 col = mix(frameCol, glass, inGlass);
-  float alpha = max(black, inGlass);
-  outColor = vec4(col * alpha, alpha);
+  // Layers, back to front: straps, cups + bridge, glass.
+  vec4 res = vec4(strapCol * strap, strap);
+  res = mix(res, vec4(frameCol, 1.0), black);
+  res = mix(res, vec4(glass, 1.0), inGlass);
+  outColor = res;
 }
