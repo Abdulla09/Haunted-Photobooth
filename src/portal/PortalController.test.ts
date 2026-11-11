@@ -431,3 +431,95 @@ describe('PortalController grace period and closing', () => {
     );
   });
 });
+
+// ---------------------------------------------------------------------------
+// Property 22
+// ---------------------------------------------------------------------------
+
+/** A bad-time update: non-finite nowMs, or nowMs strictly below the previous update's. */
+type BadTime = { readonly kind: 'nonFinite'; readonly value: number } | { readonly kind: 'backwards'; readonly backMs: number };
+
+const badTimeArb: fc.Arbitrary<BadTime> = fc.oneof(
+  fc.constantFrom(NaN, Infinity, -Infinity).map((value): BadTime => ({ kind: 'nonFinite', value })),
+  fc.integer({ min: 1, max: 5000 }).map((backMs): BadTime => ({ kind: 'backwards', backMs })),
+);
+
+/** Inserted after the update at `after` (−1 = before the first update), with arbitrary hands. */
+interface BadInsert {
+  readonly after: number;
+  readonly time: BadTime;
+  readonly gestureActive: boolean;
+  readonly hands: Landmark[][];
+}
+
+function badInsertArb(stepCount: number): fc.Arbitrary<BadInsert> {
+  return fc.record({
+    after: fc.integer({ min: -1, max: stepCount - 1 }),
+    time: badTimeArb,
+    alt: altInputArb,
+  }).map(({ after, time, alt }) => ({ after, time, ...alt }));
+}
+
+/** Snapshot of a view for value comparison (state, scale, quad). */
+function snap(v: PortalView): { state: PortalState; scale: number; quad: Quad | null } {
+  return { state: v.state, scale: v.scale, quad: v.quad };
+}
+
+describe('PortalController determinism and bad time', () => {
+  // Feature: portal-gesture, Property 22: Controller determinism and bad time
+  it('two controllers fed the same inputs produce identical view sequences', () => {
+    fc.assert(
+      fc.property(scenarioArb(), (s) => {
+        const inputs = inputsOf(s);
+        const a = new PortalController(s.params);
+        const b = new PortalController(s.params);
+        const va = inputs.map((input) => snap(a.update(input)));
+        const vb = inputs.map((input) => snap(b.update(input)));
+        expect(va).toEqual(vb);
+        expect(snap(a.view)).toEqual(snap(b.view));
+        expect(a.closeTimeMs).toBe(b.closeTimeMs);
+      }),
+      RUNS,
+    );
+  });
+
+  // Feature: portal-gesture, Property 22: Controller determinism and bad time
+  it('NaN, ±Infinity or backwards nowMs returns the previous view unchanged and leaves later views identical', () => {
+    const arb = scenarioArb().chain((s) =>
+      fc.tuple(fc.constant(s), fc.array(badInsertArb(s.steps.length), { minLength: 1, maxLength: 6 })));
+    fc.assert(
+      fc.property(arb, ([s, inserts]) => {
+        const inputs = inputsOf(s);
+        const base = runScenario(s).map((t) => snap(t.view));
+
+        const c = new PortalController(s.params);
+        const insertsAfter = (i: number): BadInsert[] => inserts.filter((ins) => ins.after === i);
+        const applyBad = (i: number): void => {
+          for (const ins of insertsAfter(i)) {
+            const prevNow = i >= 0 ? inputs[i].nowMs : s.startMs;
+            const nowMs = ins.time.kind === 'nonFinite' ? ins.time.value : prevNow - ins.time.backMs;
+            // Before the first update there is no previous nowMs; only non-finite times count as bad there.
+            if (i < 0 && ins.time.kind === 'backwards') continue;
+            const before = c.view;
+            const closeBefore = c.closeTimeMs;
+            const v = c.update({ gestureActive: ins.gestureActive, hands: ins.hands, nowMs });
+            // 9.9: the previous view is returned unchanged.
+            expect(v).toBe(before);
+            expect(c.view).toBe(before);
+            expect(c.closeTimeMs).toBe(closeBefore);
+          }
+        };
+
+        applyBad(-1);
+        const withBad = inputs.map((input, i) => {
+          const v = snap(c.update(input));
+          applyBad(i);
+          return v;
+        });
+        // 9.8, 9.9: the later sequence matches the run without the bad updates.
+        expect(withBad).toEqual(base);
+      }),
+      RUNS,
+    );
+  });
+});
