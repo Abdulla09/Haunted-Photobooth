@@ -1,7 +1,17 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import type { Landmark } from '../inference/HandTracker.ts';
-import { extractCorners, fromGl, INDEX_TIP, mirror, THUMB_TIP, toGl, type Vec2 } from './geometry.ts';
+import {
+  extractCorners,
+  fromGl,
+  INDEX_TIP,
+  mirror,
+  orderCorners,
+  THUMB_TIP,
+  toGl,
+  validateQuad,
+  type Vec2,
+} from './geometry.ts';
 
 // ---------------------------------------------------------------------------
 // Shared arbitraries
@@ -147,5 +157,130 @@ describe('Property 7: Screen_Space and GL_Space round trip', () => {
       }),
       RUNS,
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Property 8
+// ---------------------------------------------------------------------------
+
+/** Special doubles the orderer must pass through untouched. */
+const specialCoord = fc.constantFrom(Number.NaN, Infinity, -Infinity, -0, 0);
+
+/** Finite doubles mixed with NaN, ±Infinity and ±0. */
+const anyCoord = fc.oneof(finiteCoord, specialCoord, fc.double());
+
+/** A point whose coordinates may be NaN, ±Infinity or -0. */
+const anyPoint: fc.Arbitrary<Vec2> = fc.record({ x: anyCoord, y: anyCoord });
+
+/** A point in a moderate range, so derived points stay finite. */
+const midCoord = fc.double({ min: -10, max: 10, noNaN: true });
+const midPoint: fc.Arbitrary<Vec2> = fc.record({ x: midCoord, y: midCoord });
+
+/** Four distinct point objects with finite coordinates. */
+const randomFour = fc.array(finitePoint, { minLength: 4, maxLength: 4 });
+
+/** Four points with at least one NaN / ±Infinity / -0 coordinate. */
+const specialFour = fc
+  .tuple(fc.array(anyPoint, { minLength: 4, maxLength: 4 }), fc.nat(3), fc.boolean(), specialCoord)
+  .map(([pts, i, onX, c]) => pts.map((p, j) => (j === i ? (onX ? { x: c, y: p.y } : { x: p.x, y: c }) : p)));
+
+/** Four points on one line (some may coincide). */
+const collinearFour = fc
+  .tuple(midPoint, midPoint, fc.array(fc.double({ min: -2, max: 2, noNaN: true }), { minLength: 4, maxLength: 4 }))
+  .map(([a, d, ts]) => ts.map((t) => ({ x: a.x + t * d.x, y: a.y + t * d.y })));
+
+/** Four points where two or more are separate objects with the same coordinates. */
+const coincidentFour = fc
+  .tuple(fc.array(anyPoint, { minLength: 4, maxLength: 4 }), fc.nat(3), fc.nat(3))
+  .map(([pts, from, to]) => pts.map((p, j) => (j === to ? { x: pts[from].x, y: pts[from].y } : p)));
+
+/** A triangle plus a fourth point inside or on it (convex combination). */
+const interiorFour = fc
+  .tuple(
+    fc.array(midPoint, { minLength: 3, maxLength: 3 }),
+    fc.array(fc.double({ min: 0, max: 1, noNaN: true }), { minLength: 3, maxLength: 3 }),
+    fc.nat(3),
+  )
+  .map(([tri, ws, slot]) => {
+    const sum = ws[0] + ws[1] + ws[2];
+    const w = ws.map((v) => (sum === 0 ? 1 / 3 : v / sum));
+    const inner = {
+      x: w[0] * tri[0].x + w[1] * tri[1].x + w[2] * tri[2].x,
+      y: w[0] * tri[0].y + w[1] * tri[1].y + w[2] * tri[2].y,
+    };
+    const out = [...tri];
+    out.splice(slot, 0, inner);
+    return out;
+  });
+
+/** Every input shape named by Property 8. */
+const anyFour: fc.Arbitrary<Vec2[]> = fc.oneof(randomFour, specialFour, collinearFour, coincidentFour, interiorFour);
+
+/** Number of times `obj` occurs in `list` by reference. */
+function countRef(list: readonly Vec2[], obj: Vec2): number {
+  let n = 0;
+  for (const p of list) if (p === obj) n++;
+  return n;
+}
+
+describe('Property 8: corner ordering preserves the input', () => {
+  // Feature: portal-gesture, Property 8: Corner ordering preserves the input
+  it('returns a new array holding a permutation of the input objects and leaves the input unchanged', () => {
+    fc.assert(
+      fc.property(anyFour, fc.boolean(), (pts, shareRef) => {
+        // Optionally reuse one object twice to exercise reference multisets.
+        const input = shareRef ? [pts[0], pts[1], pts[2], pts[0]] : pts;
+        const refs = [...input];
+        const coords = input.map((p) => ({ x: p.x, y: p.y }));
+
+        let out: readonly Vec2[] = [];
+        expect(() => {
+          out = orderCorners(input);
+        }).not.toThrow();
+
+        expect(out).not.toBe(input);
+        expect(out).toHaveLength(4);
+        for (const p of out) expect(countRef(out, p)).toBe(countRef(input, p));
+        for (const p of input) expect(countRef(out, p)).toBe(countRef(input, p));
+
+        // Input list and its points are unmodified, bit for bit.
+        expect(input).toHaveLength(4);
+        for (let i = 0; i < 4; i++) {
+          expect(input[i]).toBe(refs[i]);
+          expectSamePoint(input[i], coords[i]);
+        }
+
+        // Each returned point keeps its input coordinates bit for bit.
+        for (const p of out) {
+          const i = refs.indexOf(p);
+          expectSamePoint(p, coords[i]);
+        }
+      }),
+      RUNS,
+    );
+  });
+
+  it('passes NaN / ±Infinity through and the result is rejected as non-finite (6.7)', () => {
+    fc.assert(
+      fc.property(specialFour, (pts) => {
+        const hasNonFinite = pts.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y));
+        const out = orderCorners(pts);
+        if (hasNonFinite) expect(validateQuad(out, 0, 0)).toEqual({ ok: false, reason: 'non-finite' });
+      }),
+      RUNS,
+    );
+  });
+
+  it('keeps -0 and NaN coordinates on the returned objects', () => {
+    const a = { x: -0, y: 0 };
+    const b = { x: Number.NaN, y: 1 };
+    const c = { x: 1, y: -0 };
+    const d = { x: -0, y: -0 };
+    const input = [a, b, c, d];
+    const out = orderCorners(input);
+    expect([...out].sort((u, v) => input.indexOf(u) - input.indexOf(v))).toEqual(input);
+    expect(Object.is(a.x, -0) && Object.is(c.y, -0) && Object.is(d.x, -0) && Object.is(d.y, -0)).toBe(true);
+    expect(Number.isNaN(b.x)).toBe(true);
   });
 });
