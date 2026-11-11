@@ -141,7 +141,7 @@ export class SpiderMaskPass implements RenderPass {
   }
 
   enabled(frame: FrameState): boolean {
-    return this.ready && frame.mode !== 'normal' && frame.face.valid;
+    return this.ready && frame.face.valid;
   }
 
   private ensureBuffers(w: number, h: number): void {

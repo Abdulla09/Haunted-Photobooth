@@ -1,6 +1,6 @@
-import { CONFIG } from '../app/config';
 import type { HandResult, Landmark } from '../inference/HandTracker';
-import { classify, type GestureClass } from './classify';
+import { resolvePortalConfig } from '../portal/portalConfig';
+import { countLPose } from './framePose';
 
 /** The empty hand list, shared and frozen. */
 export const NO_HANDS: readonly (readonly Landmark[])[] = Object.freeze([]);
@@ -20,67 +20,45 @@ export function selectHands(
     : NO_HANDS;
 }
 
-export type GestureMode = 'normal' | 'transitioning' | 'monster';
-
-export type GestureEvent =
-  | { type: 'trigger'; fistPosition: { x: number; y: number } }
-  | { type: 'return' };
-
-const PALM_CENTER = 9;
+export interface FrameGestureResult {
+  /** Frame_Gesture active on this update. */
+  readonly active: boolean;
+  /** Hands in the list classified as L_Pose (0 to n), for the Debug_Overlay. */
+  readonly lPoseCount: number;
+}
 
 /**
- * Pure hold-timer state machine. Time is injected through `nowMs`.
- * A class change or a lost hand restarts the hold; each event is latched
- * so one continuous hold fires at most once.
+ * Frame_Gesture hold detector. Time is injected through `nowMs`. The gesture
+ * is active once exactly two hands, both in L_Pose, have been seen on every
+ * update for at least `holdMs`, measured from the first update of the current
+ * run. Any other update clears the run. An update with time going backwards
+ * (or NaN) reports inactive; if it shows two L_Poses it starts a new run at
+ * its own `nowMs`.
  */
 export class GestureDetector {
-  private current: GestureClass | null = null;
-  private holdStart = 0;
-  private latched = false;
-  private palmInMonster = false;
+  private readonly holdMs: number;
+  /** nowMs of the first update in the current run of two-L_Pose updates, or null. */
+  private runStartMs: number | null = null;
+  private lastNowMs = -Infinity;
 
-  /** Returns zero or one event for this sample. `null` means no hand. */
-  update(
-    landmarks: readonly Landmark[] | null,
-    nowMs: number,
-    mode: GestureMode,
-  ): GestureEvent | null {
-    if (!landmarks || landmarks.length < 21) {
-      this.reset(null, nowMs);
-      return null;
-    }
-    const cls = classify(landmarks);
-    // The Open_Palm hold only counts while in Monster_Mode, so entering or
-    // leaving Monster_Mode mid-palm restarts the timer.
-    const palmInMonster = cls === 'open_palm' && mode === 'monster';
-    if (cls !== this.current || palmInMonster !== this.palmInMonster) {
-      this.reset(cls, nowMs);
-      this.palmInMonster = palmInMonster;
-    }
-    if (this.latched) return null;
-
-    const held = nowMs - this.holdStart;
-    if (cls === 'fist' && held >= CONFIG.FIST_HOLD_MS) {
-      this.latched = true;
-      const palm = landmarks[PALM_CENTER];
-      return { type: 'trigger', fistPosition: { x: 1 - palm.x, y: palm.y } };
-    }
-    if (cls === 'open_palm' && mode === 'monster' && held >= CONFIG.OPEN_PALM_HOLD_MS) {
-      this.latched = true;
-      return { type: 'return' };
-    }
-    return null;
+  constructor(holdMs: number = resolvePortalConfig().frameHoldMs) {
+    this.holdMs = holdMs;
   }
 
-  /** Un-latches the current hold (keeps its start time) so the event can fire on the next update. */
-  rearm(): void {
-    this.latched = false;
-  }
-
-  private reset(cls: GestureClass | null, nowMs: number): void {
-    this.current = cls;
-    this.holdStart = nowMs;
-    this.latched = false;
-    this.palmInMonster = false;
+  update(hands: readonly (readonly Landmark[])[], nowMs: number): FrameGestureResult {
+    const lPoseCount = countLPose(hands);
+    const twoL = hands.length === 2 && lPoseCount === 2;
+    const backwards = Number.isNaN(nowMs) || nowMs < this.lastNowMs;
+    this.lastNowMs = nowMs;
+    if (backwards) {
+      this.runStartMs = twoL ? nowMs : null;
+      return { active: false, lPoseCount };
+    }
+    if (!twoL) {
+      this.runStartMs = null;
+      return { active: false, lPoseCount };
+    }
+    if (this.runStartMs === null) this.runStartMs = nowMs;
+    return { active: nowMs - this.runStartMs >= this.holdMs, lPoseCount };
   }
 }

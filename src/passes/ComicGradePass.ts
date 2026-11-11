@@ -27,8 +27,8 @@ export class ComicGradePass implements RenderPass {
     this.quad = new Quad(ctx.gl);
   }
 
-  enabled(frame: FrameState): boolean {
-    return frame.mode !== 'normal';
+  enabled(_frame: FrameState): boolean {
+    return true;
   }
 
   render(frame: FrameState): void {

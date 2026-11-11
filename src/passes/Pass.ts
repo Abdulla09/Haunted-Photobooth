@@ -3,29 +3,17 @@ import type { Target } from '../gl/Targets.ts';
 import type { FaceState } from '../inference/poseMath.ts';
 import type { PortalView } from '../portal/PortalController.ts';
 
-export type Mode = 'normal' | 'transitioning' | 'monster';
-
-/** Shatter timeline snapshot (progress values in 0..1, evaluated at stepped time). */
-export interface TransitionSnapshot {
-  crack: number;
-  separate: number;
-}
-
 export interface FrameState {
   gl: WebGL2RenderingContext;
   nowMs: number;
-  step: number;
-  stepTimeSec: number;
   /** 12 fps frame index (twosIndex(nowMs)); seeds the film grade. */
   twos: number;
-  mode: Mode;
   /**
-   * Monster_Mode background: true = the bright yellow comic background
+   * Comic background (inside the portal): true = the bright yellow comic background
    * (sunburst behind the head, bold halftone, faint room shapes); false = the plain mirrored camera
    * image (the shared print grade still runs over it).
    */
   backgroundEffect: boolean;
-  burstStartMs: number | null;
   size: { w: number; h: number };
   textures: { video: WebGLTexture; mask: WebGLTexture };
   maskVersion: number;
@@ -40,11 +28,10 @@ export interface FrameState {
    */
   face: FaceState;
   hasSegmenter: boolean;
-  transition: { progress: TransitionSnapshot; origin: { x: number; y: number } } | null;
   /** Portal state for this display frame (Screen_Space quad, unscaled). */
   portal: PortalView;
-  /** monster: comic scene; grade: print-graded monster image (what is presented); normal: feed for the shatter. */
-  targets: { monster: Target; grade: Target; normal: Target };
+  /** monster: comic scene; grade: print-graded comic image (shown inside the portal). */
+  targets: { monster: Target; grade: Target };
 }
 
 export interface RenderPass {

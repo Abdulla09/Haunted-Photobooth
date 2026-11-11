@@ -81,8 +81,8 @@ export class ComicFigurePass implements RenderPass {
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
   }
 
-  enabled(frame: FrameState): boolean {
-    return frame.mode !== 'normal';
+  enabled(_frame: FrameState): boolean {
+    return true;
   }
 
   /** Collects a finished readback (non-blocking) and issues a new one at most every STATS_INTERVAL_MS. */

@@ -1,12 +1,6 @@
-import type { ModeController, ModeState } from '../mode/ModeController';
 import type { PortalState } from '../portal/PortalController.ts';
 
-export const HINT_FIST = 'Make a fist to transform';
-export const HINT_PALM = 'Open palm to return';
-
 const SVG_ATTR = 'class="hint-icon" viewBox="0 0 64 64" aria-hidden="true" focusable="false"';
-const FIST_SVG = `<svg ${SVG_ATTR}><rect x="14" y="20" width="36" height="28" rx="9"/><rect x="16" y="12" width="8" height="14" rx="4"/><rect x="25" y="10" width="8" height="16" rx="4"/><rect x="34" y="10" width="8" height="16" rx="4"/><rect x="43" y="12" width="8" height="14" rx="4"/><rect x="6" y="26" width="16" height="9" rx="4.5" transform="rotate(25 14 30)"/></svg>`;
-const PALM_SVG = `<svg ${SVG_ATTR}><rect x="17" y="30" width="30" height="26" rx="10"/><rect x="15" y="8" width="7" height="30" rx="3.5"/><rect x="24" y="4" width="7" height="34" rx="3.5"/><rect x="33" y="4" width="7" height="34" rx="3.5"/><rect x="42" y="8" width="7" height="30" rx="3.5"/><rect x="4" y="30" width="7" height="22" rx="3.5" transform="rotate(-35 8 40)"/></svg>`;
 
 /** Screen-reader-only label for the frame-gesture hint (14.6). */
 export const HINT_FRAME = 'Make a frame with both hands to open the portal';
@@ -26,23 +20,25 @@ export function hintKind(portal: PortalState, screenVisible: boolean): HintKind 
 
 /**
  * Bottom-center instructional hint (HTML, outside the Output_Canvas so it is
- * never recorded). The element is an aria-live region; text is updated
- * synchronously on every mode change and screen visibility change.
+ * never recorded). The element is an aria-live region; it re-renders only when
+ * the hint kind changes (portal state or screen visibility).
  */
 export class Hints {
-  private state: ModeState;
+  private portal: PortalState = 'closed';
   private screenVisible = false;
+  private kind: HintKind | null = null;
 
   private readonly el: HTMLElement;
 
-  constructor(el: HTMLElement, mode: ModeController) {
+  constructor(el: HTMLElement) {
     this.el = el;
-    this.state = mode.state;
     el.classList.add('hint');
-    mode.onChange((next) => {
-      this.state = next;
-      this.render();
-    });
+    this.render();
+  }
+
+  /** Called once per frame with the Portal_Controller state. */
+  setPortalState(state: PortalState): void {
+    this.portal = state;
     this.render();
   }
 
@@ -53,16 +49,13 @@ export class Hints {
   }
 
   private render(): void {
-    const el = this.el;
-    if (this.screenVisible || this.state === 'transitioning') {
-      el.replaceChildren();
-      el.classList.remove('hint-fist', 'hint-palm');
+    const kind = hintKind(this.portal, this.screenVisible);
+    if (kind === this.kind) return;
+    this.kind = kind;
+    if (kind === 'none') {
+      this.el.replaceChildren();
       return;
     }
-    const fist = this.state === 'normal';
-    const label = fist ? HINT_FIST : HINT_PALM;
-    el.innerHTML = `${fist ? FIST_SVG : PALM_SVG}<span class="sr-only">${label}</span>`;
-    el.classList.toggle('hint-fist', fist);
-    el.classList.toggle('hint-palm', !fist);
+    this.el.innerHTML = `${FRAME_SVG}<span class="sr-only">${HINT_FRAME}</span>`;
   }
 }

@@ -1,6 +1,5 @@
 import { CameraError, CameraService } from '../camera/CameraService'
-import { classify, type GestureClass } from '../gesture/classify'
-import { GestureDetector } from '../gesture/GestureDetector'
+import { GestureDetector, selectHands } from '../gesture/GestureDetector'
 import { GlContext } from '../gl/GlContext'
 import { GlState } from '../gl/GlState'
 import { createTarget, disposeTarget, type Target } from '../gl/Targets'
@@ -11,14 +10,11 @@ import type { HandResult } from '../inference/HandTracker'
 import { InferenceScheduler } from '../inference/InferenceScheduler'
 import { FaceSmoother } from '../inference/poseMath'
 import type { MaskResult } from '../inference/Segmenter'
-import { ModeController } from '../mode/ModeController'
 import type { FrameState } from '../passes/Pass'
 import { Pipeline } from '../passes/Pipeline'
 import { twosIndex } from '../passes/twos'
-import { CLOSED_VIEW } from '../portal/PortalController'
+import { PortalController } from '../portal/PortalController'
 import { Recorder } from '../recorder/Recorder'
-import { ShatterDriver } from '../shatter/ShatterDriver'
-import { timeline } from '../shatter/timeline'
 import { DebugOverlay } from '../ui/DebugOverlay'
 import { Hints } from '../ui/Hints'
 import { RecordButton } from '../ui/RecordButton'
@@ -29,7 +25,6 @@ import { WebGLMissingScreen } from '../ui/WebGLMissingScreen'
 import { CONFIG } from './config'
 import { fitRect } from './fitRect'
 import { LatestSlot } from './LatestSlot'
-import { SteppedClock } from './SteppedClock'
 
 /** A hand sample older than this is treated as "no hand". */
 const HAND_STALE_MS = 500
@@ -49,11 +44,9 @@ export class App {
   private readonly overlays = byId('overlays')
   private readonly screens = byId('screens')
 
-  private readonly driver = new ShatterDriver()
-  private readonly mode = new ModeController(this.driver)
-  private readonly hints = new Hints(byId('hint'), this.mode)
+  private readonly hints = new Hints(byId('hint'))
   private readonly gestures = new GestureDetector()
-  private readonly clock = new SteppedClock()
+  private readonly portal = new PortalController()
   private readonly handSlot = new LatestSlot<HandResult>()
   private readonly maskSlot = new LatestSlot<MaskResult>()
   private readonly faceSlot = new LatestSlot<FaceResult>()
@@ -68,7 +61,7 @@ export class App {
 
   private videoTex: WebGLTexture | null = null
   private maskTex: WebGLTexture | null = null
-  private targets: { monster: Target; grade: Target; normal: Target } | null = null
+  private targets: { monster: Target; grade: Target } | null = null
 
   private rafId = 0
   private loopStarted = false
@@ -78,7 +71,6 @@ export class App {
   private lastMaskVersion = 0
   private hasMask = false
   private center = { x: 0.5, y: 0.5 }
-  private gestureClass: GestureClass = 'other'
   private head: HeadPose = { ...INVALID_HEAD }
   private headTarget: HeadPose = { ...INVALID_HEAD }
   private lastFaceVersion = 0
@@ -86,7 +78,7 @@ export class App {
   private readonly faceSmoother = new FaceSmoother()
   private lastFaceSeenMs = -Infinity
   private lastFrameMs = 0
-  /** Monster_Mode comic background (off = plain room); persisted in localStorage. */
+  /** Comic background inside the portal (off = plain room); persisted in localStorage. */
   private backgroundEffect = loadBackgroundEffect(browserStorage())
   private bgToggle: BackgroundToggle | null = null
 
@@ -114,10 +106,6 @@ export class App {
     this.maskTex = createMaskTexture(gl)
     this.pipeline.init(ctx)
     GlState.applyBaseline(gl)
-    this.mode.onChange((next) => {
-      // Fresh wedge layout for every transition.
-      if (next === 'transitioning') this.pipeline.beginShatter((Math.random() * 0x7fffffff) | 0)
-    })
     this.debug = new DebugOverlay(this.overlays, this.canvas)
     this.recorder = new Recorder(this.canvas)
     const recordButton = new RecordButton(byId('record'), this.recorder)
@@ -161,22 +149,14 @@ export class App {
   }
 
   private handleKey(e: KeyboardEvent): void {
-    if (e.code === 'Space') {
-      e.preventDefault()
-      const now = performance.now()
-      if (this.mode.state === 'normal') {
-        this.mode.dispatch({ type: 'trigger', fistPosition: { x: 0.5, y: 0.5 } }, now)
-      } else if (this.mode.state === 'monster') {
-        this.mode.dispatch({ type: 'return' }, now)
-      }
-    } else if (e.code === 'KeyD' && !e.repeat) {
+    if (e.code === 'KeyD' && !e.repeat) {
       this.debug?.toggle()
     } else if (e.code === 'KeyB' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
       this.setBackgroundEffect(!this.backgroundEffect)
     }
   }
 
-  /** Turns the Monster_Mode background effect on or off (takes effect on the next frame). */
+  /** Turns the comic background effect on or off (takes effect on the next frame). */
   setBackgroundEffect(on: boolean): void {
     this.backgroundEffect = on
     saveBackgroundEffect(browserStorage(), on)
@@ -208,9 +188,8 @@ export class App {
     if (this.targets) {
       disposeTarget(gl, this.targets.monster)
       disposeTarget(gl, this.targets.grade)
-      disposeTarget(gl, this.targets.normal)
     }
-    this.targets = { monster: createTarget(gl, w, h), grade: createTarget(gl, w, h), normal: createTarget(gl, w, h) }
+    this.targets = { monster: createTarget(gl, w, h), grade: createTarget(gl, w, h) }
     this.pipeline.resize(w, h)
     this.layoutCss()
   }
@@ -232,13 +211,12 @@ export class App {
     const hand = this.handSlot.read()
     const mask = this.maskSlot.read()
 
-    const lm =
-      hand.value?.landmarks && nowMs - hand.value.timestampMs <= HAND_STALE_MS
-        ? hand.value.landmarks
-        : null
-    this.gestureClass = lm ? classify(lm) : 'other'
-    const event = this.gestures.update(lm, nowMs, this.mode.state)
-    if (event && !this.mode.dispatch(event, nowMs)) this.gestures.rearm()
+    // Frame_Gesture and portal state before rendering, so this frame already
+    // uses the new state's pass list.
+    const hands = selectHands(hand.value, nowMs, this.inference?.hasHands ?? false, HAND_STALE_MS)
+    const gesture = this.gestures.update(hands, nowMs)
+    const view = this.portal.update({ gestureActive: gesture.active, hands, nowMs })
+    this.hints.setPortalState(view.state)
 
     if (mask.value && mask.version !== this.lastMaskVersion) {
       this.lastMaskVersion = mask.version
@@ -253,25 +231,13 @@ export class App {
     this.lastFrameMs = nowMs
     this.updateFace(nowMs, dt, video.videoWidth / video.videoHeight)
 
-    const tick = this.clock.update(nowMs)
     uploadVideoFrame(gl, this.videoTex, video)
-
-    // Advance the shatter on the stepped clock; may flip the mode to Monster.
-    this.driver.update((tick.step * 1000) / CONFIG.STEP_RATE, nowMs)
-    const transition =
-      this.mode.state === 'transitioning'
-        ? { progress: timeline(this.driver.elapsedMs), origin: this.driver.origin }
-        : null
 
     const state: FrameState = {
       gl,
       nowMs,
-      step: tick.step,
-      stepTimeSec: tick.stepTimeSec,
       twos: twosIndex(nowMs),
-      mode: this.mode.state,
       backgroundEffect: this.backgroundEffect,
-      burstStartMs: this.mode.burstStartMs,
       size: { w: this.canvasW, h: this.canvasH },
       textures: { video: this.videoTex, mask: this.maskTex },
       maskVersion: mask.version,
@@ -279,8 +245,7 @@ export class App {
       head: this.head,
       face: this.faceSmoother.state,
       hasSegmenter: (this.inference?.hasSegmenter ?? false) && this.hasMask,
-      transition,
-      portal: CLOSED_VIEW,
+      portal: view,
       targets,
     }
     this.pipeline.render(state)
@@ -293,8 +258,9 @@ export class App {
       hand: hand.value,
       mask: mask.value,
       maskVersion: mask.version,
-      gesture: this.gestureClass,
-      mode: this.mode.state,
+      lPoseCount: gesture.lPoseCount,
+      frameGesture: gesture.active,
+      portal: view.state,
       handMs: this.inference?.stats.handMs ?? 0,
       segMs: this.inference?.stats.segMs ?? 0,
       faceMs: this.inference?.stats.faceMs ?? 0,
@@ -365,7 +331,6 @@ export class App {
       if (this.targets) {
         disposeTarget(gl, this.targets.monster)
         disposeTarget(gl, this.targets.grade)
-        disposeTarget(gl, this.targets.normal)
       }
       if (this.videoTex) gl.deleteTexture(this.videoTex)
       if (this.maskTex) gl.deleteTexture(this.maskTex)

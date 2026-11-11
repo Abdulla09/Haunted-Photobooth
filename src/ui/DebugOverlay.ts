@@ -1,9 +1,8 @@
-import type { GestureClass } from '../gesture/classify';
 import type { HeadPose } from '../inference/faceMath';
 import type { HandResult } from '../inference/HandTracker';
 import type { FaceState } from '../inference/poseMath';
 import type { MaskResult } from '../inference/Segmenter';
-import type { ModeState } from '../mode/ModeController';
+import type { PortalState } from '../portal/PortalController';
 import { PALETTE_HEX } from '../app/palette';
 
 /** Hand skeleton connections over the 21 MediaPipe landmarks. */
@@ -25,8 +24,10 @@ export interface DebugFrame {
   hand: HandResult | undefined;
   mask: MaskResult | undefined;
   maskVersion: number;
-  gesture: GestureClass;
-  mode: ModeState;
+  /** Hands in L_Pose (0 to 2). */
+  lPoseCount: number;
+  frameGesture: boolean;
+  portal: PortalState;
   handMs: number;
   segMs: number;
   faceMs: number;
@@ -34,6 +35,21 @@ export interface DebugFrame {
   head: HeadPose;
   /** Smoothed face state (mirrored matrix). */
   face: FaceState;
+}
+
+export type StatsInput = Pick<DebugFrame, 'lPoseCount' | 'frameGesture' | 'portal' | 'handMs' | 'segMs' | 'faceMs'>;
+
+/** The stats block text (pure). */
+export function formatStats(fps: number, f: StatsInput): string {
+  return (
+    `FPS ${fps.toFixed(1)}\n` +
+    `L-pose ${f.lPoseCount}\n` +
+    `Frame ${f.frameGesture ? 'on' : 'off'}\n` +
+    `Portal ${f.portal}\n` +
+    `Hand ${f.handMs.toFixed(1)} ms\n` +
+    `Seg ${f.segMs.toFixed(1)} ms\n` +
+    `Face ${f.faceMs.toFixed(1)} ms`
+  );
 }
 
 /**
@@ -101,13 +117,7 @@ export class DebugOverlay {
   }
 
   private writeStats(f: DebugFrame): void {
-    this.stats.textContent =
-      `FPS ${this.fps.toFixed(1)}\n` +
-      `Gesture ${f.gesture}\n` +
-      `Mode ${f.mode}\n` +
-      `Hand ${f.handMs.toFixed(1)} ms\n` +
-      `Seg ${f.segMs.toFixed(1)} ms\n` +
-      `Face ${f.faceMs.toFixed(1)} ms`;
+    this.stats.textContent = formatStats(this.fps, f);
   }
 
   private syncCanvas(): void {

@@ -1,107 +1,67 @@
 import { describe, it, expect } from 'vitest';
-import fc from 'fast-check';
-import { GestureDetector, type GestureMode } from './GestureDetector';
-import { CONFIG } from '../app/config';
+import { GestureDetector, NO_HANDS } from './GestureDetector';
+import { isLPose } from './framePose';
 import type { Landmark } from '../inference/HandTracker';
 
-type Kind = 'fist' | 'palm' | 'other' | 'none';
-
-/** Builds 21 landmarks that classify as the requested kind. */
-function hand(kind: Kind): Landmark[] | null {
-  if (kind === 'none') return null;
-  const lm: Landmark[] = Array.from({ length: 21 }, () => ({ x: 0.5, y: 0.5, z: 0 }));
-  const pips = [6, 10, 14, 18];
-  const tips = [8, 12, 16, 20];
-  for (let i = 0; i < 4; i++) {
-    lm[pips[i]] = { x: 0.5, y: 0.3, z: 0 };
-    // fist: tip closer to wrist than PIP; palm: farther; other: mixed
-    const tipY = kind === 'fist' ? 0.4 : kind === 'palm' ? 0.1 : i === 0 ? 0.1 : 0.4;
-    lm[tips[i]] = { x: 0.5, y: tipY, z: 0 };
+/** A hand-built L pose (index up, other fingers curled, thumb out). */
+function lHand(): Landmark[] {
+  const hand: Landmark[] = Array.from({ length: 21 }, () => ({ x: 0.5, y: 0.5, z: 0 }));
+  const set = (i: number, x: number, y: number): void => {
+    hand[i] = { x, y, z: 0 };
+  };
+  set(0, 0.5, 0.9);
+  set(6, 0.5, 0.6);
+  set(8, 0.5, 0.4);
+  for (const [pip, tip] of [[10, 12], [14, 16], [18, 20]]) {
+    set(pip, 0.55, 0.7);
+    set(tip, 0.55, 0.8);
   }
-  lm[17] = { x: 0.6, y: 0.5, z: 0 };
-  lm[3] = { x: 0.7, y: 0.5, z: 0 };
-  lm[4] = { x: 0.9, y: 0.5, z: 0 };
-  return lm;
+  set(17, 0.6, 0.85);
+  set(3, 0.4, 0.8);
+  set(4, 0.25, 0.8);
+  return hand;
 }
 
-interface Sample {
-  kind: Kind;
-  mode: GestureMode;
-  dt: number;
+/** The same hand with the index curled (not an L pose). */
+function fistLike(): Landmark[] {
+  const hand = lHand();
+  hand[8] = { x: 0.5, y: 0.7, z: 0 };
+  return hand;
 }
 
-describe('GestureDetector', () => {
-  // Feature: haunted-photobooth, Property 3: Hold timing raises events exactly when a hold completes
-  // **Validates: Requirements 3.3, 3.4, 3.5**
-  it('raises events exactly when a hold completes', () => {
-    const sample = fc.record({
-      kind: fc.constantFrom<Kind>('fist', 'palm', 'other', 'none'),
-      mode: fc.constantFrom<GestureMode>('normal', 'transitioning', 'monster'),
-      dt: fc.integer({ min: 1, max: 300 }),
-    });
-    fc.assert(
-      fc.property(fc.array(sample, { minLength: 1, maxLength: 60 }), (samples: Sample[]) => {
-        const det = new GestureDetector();
-        let t = 1000;
-        let key = '';
-        let runStart = 0;
-        let fired = false;
-        for (const s of samples) {
-          t += s.dt;
-          const k = s.kind === 'palm' ? `palm:${s.mode === 'monster'}` : s.kind;
-          if (k !== key) {
-            key = k;
-            runStart = t;
-            fired = false;
-          }
-          let expected: 'trigger' | 'return' | null = null;
-          if (!fired) {
-            const held = t - runStart;
-            if (s.kind === 'fist' && held >= CONFIG.FIST_HOLD_MS) expected = 'trigger';
-            else if (k === 'palm:true' && held >= CONFIG.OPEN_PALM_HOLD_MS) expected = 'return';
-            if (expected) fired = true;
-          }
-          const ev = det.update(hand(s.kind), t, s.mode);
-          expect(ev?.type ?? null).toBe(expected);
-        }
-      }),
-      { numRuns: 200 },
-    );
+describe('GestureDetector (Frame_Gesture smoke)', () => {
+  const two = [lHand(), lHand()];
+
+  it('uses hands that really are L poses', () => {
+    expect(isLPose(lHand())).toBe(true);
+    expect(isLPose(fistLike())).toBe(false);
   });
 
-  // Feature: haunted-photobooth, Property 4: Fist position is mirrored horizontally
-  // **Validates: Requirements 3.6**
-  it('mirrors the fist position horizontally', () => {
-    fc.assert(
-      fc.property(
-        fc.double({ min: 0, max: 1, noNaN: true }),
-        fc.double({ min: 0, max: 1, noNaN: true }),
-        (x, y) => {
-          const lm = hand('fist')!;
-          lm[9] = { x, y, z: 0 };
-          const det = new GestureDetector();
-          det.update(lm, 1000, 'normal');
-          const ev = det.update(lm, 1000 + CONFIG.FIST_HOLD_MS, 'normal');
-          expect(ev?.type).toBe('trigger');
-          if (ev?.type === 'trigger') {
-            expect(ev.fistPosition.x).toBe(1 - x);
-            expect(ev.fistPosition.y).toBe(y);
-          }
-        },
-      ),
-      { numRuns: 100 },
-    );
+  it('activates after the hold and stays active while both L poses are held', () => {
+    const d = new GestureDetector(300);
+    expect(d.update(two, 1000)).toEqual({ active: false, lPoseCount: 2 });
+    expect(d.update(two, 1299).active).toBe(false);
+    expect(d.update(two, 1300).active).toBe(true);
+    expect(d.update(two, 2000).active).toBe(true);
   });
-});
 
-describe('GestureDetector.rearm', () => {
-  it('lets a continuing hold fire again on the next update', () => {
-    const d = new GestureDetector();
-    const fist = hand('fist');
-    d.update(fist, 0, 'normal');
-    expect(d.update(fist, CONFIG.FIST_HOLD_MS, 'normal')?.type).toBe('trigger');
-    expect(d.update(fist, CONFIG.FIST_HOLD_MS + 10, 'normal')).toBeNull();
-    d.rearm();
-    expect(d.update(fist, CONFIG.FIST_HOLD_MS + 20, 'normal')?.type).toBe('trigger');
+  it('a failing update clears the run', () => {
+    const d = new GestureDetector(300);
+    d.update(two, 0);
+    expect(d.update([lHand(), fistLike()], 100)).toEqual({ active: false, lPoseCount: 1 });
+    expect(d.update(two, 200).active).toBe(false);
+    expect(d.update(two, 499).active).toBe(false);
+    expect(d.update(two, 500).active).toBe(true);
+    expect(d.update(NO_HANDS, 600)).toEqual({ active: false, lPoseCount: 0 });
+    expect(d.update([lHand()], 700).active).toBe(false);
+  });
+
+  it('backwards time with two L poses starts a new run, inactive', () => {
+    const d = new GestureDetector(300);
+    d.update(two, 1000);
+    expect(d.update(two, 1400).active).toBe(true);
+    expect(d.update(two, 500).active).toBe(false);
+    expect(d.update(two, 799).active).toBe(false);
+    expect(d.update(two, 800).active).toBe(true);
   });
 });

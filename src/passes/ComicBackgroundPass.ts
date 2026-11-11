@@ -47,8 +47,8 @@ export class ComicBackgroundPass implements RenderPass {
     this.quad = new Quad(gl);
   }
 
-  enabled(frame: FrameState): boolean {
-    return frame.mode !== 'normal';
+  enabled(_frame: FrameState): boolean {
+    return true;
   }
 
   private drawFeed(frame: FrameState, target: Target | null): void {

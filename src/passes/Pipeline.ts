@@ -3,92 +3,91 @@ import { ComicBackgroundPass } from './ComicBackgroundPass.ts';
 import { ComicFigurePass } from './ComicFigurePass.ts';
 import { ComicGradePass } from './ComicGradePass.ts';
 import { FeedPass } from './FeedPass.ts';
-import type { FrameState, Mode, RenderPass } from './Pass.ts';
-import { PresentPass } from './PresentPass.ts';
-import { ShatterPass } from './ShatterPass.ts';
+import type { FrameState, RenderPass } from './Pass.ts';
+import { PortalCompositePass } from './PortalCompositePass.ts';
 import { SpiderMaskPass } from './SpiderMaskPass.ts';
 import { shouldRenderTwos, twosIndex } from './twos.ts';
-import { generateWedges } from '../shatter/wedges.ts';
+
+/** Injectable for tests (spy passes); defaults to the real pass instances. */
+export interface PipelinePasses {
+  feed: RenderPass;
+  background: RenderPass;
+  figure: RenderPass;
+  mask: RenderPass;
+  grade: RenderPass;
+  composite: RenderPass;
+}
+
+/** The real passes: feed to the default framebuffer, comic scene into the targets, portal composite. */
+export function defaultPasses(): PipelinePasses {
+  return {
+    feed: new FeedPass(() => null),
+    // Opaque room (comic look, or the plain mirrored camera image when the
+    // background effect is off), then the figure, into the monster target.
+    background: new ComicBackgroundPass((f) => f.targets.monster),
+    figure: new ComicFigurePass((f) => f.targets.monster),
+    // 3D Spider-Man mask with its lenses on the tracked face (needs a tracked face).
+    mask: new SpiderMaskPass((f) => f.targets.monster),
+    // Print grade of the monster target into the grade target.
+    grade: new ComicGradePass(),
+    composite: new PortalCompositePass(),
+  };
+}
 
 /**
- * Holds fixed ordered pass lists. The comic scene (background, figure,
- * Spider-Man mask into targets.monster, then the print grade into
- * targets.grade) runs "on twos": only when the 12 fps frame index changes,
- * or right after a mode change or resize. The per-frame lists run every
- * frame: PresentPass shows the held graded image in Monster; in
- * Transitioning the feed and the shatter composite render at the display
- * rate over the held comic frame.
+ * Holds fixed ordered pass lists. While the portal is closed only the feed
+ * runs, straight to the default framebuffer. While it is active (opening,
+ * open, closing) the comic scene (background, figure, Spider-Man mask into
+ * targets.monster, then the print grade into targets.grade) runs "on twos":
+ * only when the 12 fps frame index changes, on the frame the portal opens,
+ * after a resize or after a background toggle; otherwise targets.grade is
+ * held. PortalCompositePass then runs every display frame and writes the
+ * feed outside the portal, the held comic image inside it, and the border.
  */
 export class Pipeline {
+  /** Portal closed: the feed to the default framebuffer. */
   readonly normal: RenderPass[];
-  /** Comic scene, rendered on twos (Monster and Transitioning). */
+  /** Comic scene, rendered on twos while the portal is active. */
   readonly comicScene: RenderPass[];
-  readonly monster: RenderPass[];
-  readonly transitioning: RenderPass[];
+  /** Portal active: the composite to the default framebuffer, every frame. */
+  readonly portal: RenderPass[];
   private readonly all: RenderPass[];
-  private readonly shatter: ShatterPass;
   private lastTwos: number | null = null;
-  private lastMode: Mode | null = null;
+  private wasActive = false;
   private lastBackgroundEffect: boolean | null = null;
 
-  /** Generates a fresh wedge layout for a new transition. */
-  beginShatter(seed: number): void {
-    this.shatter.setWedges(generateWedges(seed));
-  }
-
-  constructor() {
-    // Normal: feed straight to the default framebuffer.
-    const normalFeed = new FeedPass(() => null);
-    // Comic scene: opaque room (comic look, or the plain mirrored camera image when the
-    // background effect is off), then the figure, into the monster target; grade into the grade target.
-    const background = new ComicBackgroundPass((f) => f.targets.monster);
-    const figure = new ComicFigurePass((f) => f.targets.monster);
-    // 3D Spider-Man mask with its lenses on the tracked face (needs a tracked face).
-    const mask = new SpiderMaskPass((f) => f.targets.monster);
-    const grade = new ComicGradePass();
-    // Monster: present the graded target.
-    const present = new PresentPass();
-    // Transitioning: the feed renders into targets.normal and the shatter composites it over targets.grade.
-    const transFeed = new FeedPass((f) => f.targets.normal);
-    const shatter = new ShatterPass();
-    this.shatter = shatter;
-
-    this.normal = [normalFeed];
-    this.comicScene = [background, figure, mask, grade];
-    this.monster = [present];
-    this.transitioning = [transFeed, shatter];
-    this.all = [shatter, normalFeed, background, figure, mask, grade, present, transFeed];
+  constructor(passes: PipelinePasses = defaultPasses()) {
+    this.normal = [passes.feed];
+    this.comicScene = [passes.background, passes.figure, passes.mask, passes.grade];
+    this.portal = [passes.composite];
+    this.all = [passes.feed, passes.background, passes.figure, passes.mask, passes.grade, passes.composite];
   }
 
   init(ctx: GlContext): void {
     for (const p of this.all) p.init(ctx);
   }
 
-  /** Passes that run every frame in `mode` (the comic scene is handled separately). */
-  listFor(mode: Mode): RenderPass[] {
-    if (mode === 'monster') return this.monster;
-    if (mode === 'transitioning') return this.transitioning;
-    return this.normal;
-  }
-
   render(frame: FrameState): void {
-    if (frame.mode !== this.lastMode) {
-      this.lastMode = frame.mode;
-      this.lastTwos = null; // re-render immediately on entering a mode
-    }
     if (frame.backgroundEffect !== this.lastBackgroundEffect) {
       this.lastBackgroundEffect = frame.backgroundEffect;
       this.lastTwos = null; // show the toggled background right away
     }
-    if (frame.mode !== 'normal' && shouldRenderTwos(this.lastTwos, frame.nowMs)) {
+    const active = frame.portal.state !== 'closed';
+    if (!active) {
+      this.wasActive = false;
+      this.lastTwos = null; // nothing is held across portal sessions
+      runList(this.normal, frame);
+      return;
+    }
+    if (!this.wasActive) {
+      this.wasActive = true;
+      this.lastTwos = null; // fresh comic frame on the frame the portal opens
+    }
+    if (shouldRenderTwos(this.lastTwos, frame.nowMs)) {
       this.lastTwos = twosIndex(frame.nowMs);
-      for (const p of this.comicScene) {
-        if (p.enabled(frame)) p.render(frame);
-      }
+      runList(this.comicScene, frame); // each pass gated by its own enabled()
     }
-    for (const p of this.listFor(frame.mode)) {
-      if (p.enabled(frame)) p.render(frame);
-    }
+    runList(this.portal, frame);
   }
 
   resize(w: number, h: number): void {
@@ -98,5 +97,11 @@ export class Pipeline {
 
   dispose(): void {
     for (const p of this.all) p.dispose();
+  }
+}
+
+function runList(list: readonly RenderPass[], frame: FrameState): void {
+  for (const p of list) {
+    if (p.enabled(frame)) p.render(frame);
   }
 }
