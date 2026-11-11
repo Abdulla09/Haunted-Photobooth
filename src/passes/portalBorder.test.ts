@@ -242,7 +242,11 @@ describe('Property 28: Edge distance is continuous through corners and translati
         const b = q[(i + 1) % 4];
         expect(quadEdgeDistance(a, q)).toBe(0);
         const onEdge = { x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) };
-        expect(quadEdgeDistance(onEdge, q)).toBeLessThanOrEqual(1e-12);
+        // segmentDistance clamps len² to ≥ 1e-12 (mirroring segDist in GLSL), so an edge shorter
+        // than 1e-6 is treated as near-degenerate and the projection is off by up to its length.
+        const len = dist(a, b);
+        const tol = len * len < 1e-12 ? len + 1e-12 : 1e-12;
+        expect(quadEdgeDistance(onEdge, q)).toBeLessThanOrEqual(tol);
       }),
       RUNS,
     );
