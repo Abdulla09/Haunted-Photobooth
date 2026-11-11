@@ -601,3 +601,180 @@ describe('Property 31: cycle alignment keeps the cycle and picks the closest rot
     );
   });
 });
+
+// ---------------------------------------------------------------------------
+// Property 17
+// ---------------------------------------------------------------------------
+
+type RefResult = 'ok' | 'non-finite' | 'area' | 'aspect' | 'not-convex';
+
+/**
+ * Independent reference for Requirement 8: non-finite → area → aspect → not-convex.
+ * Limits are inclusive (a value equal to the limit is not rejected).
+ */
+function referenceValidate(q: Quad, minArea: number, minAspect: number): RefResult {
+  // 8.4: any NaN / ±Infinity coordinate, checked before everything else.
+  if (q.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y))) return 'non-finite';
+
+  // 8.1: shoelace area, rejected only when strictly below the limit.
+  let s = 0;
+  for (let i = 0; i < 4; i++) {
+    const a = q[i];
+    const b = q[(i + 1) % 4];
+    s += a.x * b.y - b.x * a.y;
+  }
+  const area = Math.abs(s) / 2;
+  if (Number.isNaN(area) || area < minArea) return 'area';
+
+  // 8.2: shortest / longest side, rejected only when strictly below the limit.
+  const sides = [0, 1, 2, 3].map((i) => Math.hypot(q[(i + 1) % 4].x - q[i].x, q[(i + 1) % 4].y - q[i].y));
+  const ratio = Math.min(...sides) / Math.max(...sides);
+  if (Number.isNaN(ratio) || ratio < minAspect) return 'aspect';
+
+  // 8.3: every turn non-zero with one common sign, and no opposite edges touching or crossing.
+  const signs = [0, 1, 2, 3].map((i) => Math.sign(turn(q[i], q[(i + 1) % 4], q[(i + 2) % 4])));
+  if (signs.some((v) => v === 0)) return 'not-convex';
+  if (!signs.every((v) => v === signs[0])) return 'not-convex';
+  if (segmentsIntersect(q[0], q[1], q[2], q[3]) || segmentsIntersect(q[1], q[2], q[3], q[0])) return 'not-convex';
+  return 'ok';
+}
+
+/** Dyadic grid point (step 1/256 in [-1, 2]): sums and products stay exact in doubles. */
+const dyadicPoint: fc.Arbitrary<Vec2> = fc
+  .record({ xi: fc.integer({ min: -256, max: 512 }), yi: fc.integer({ min: -256, max: 512 }) })
+  .map(({ xi, yi }) => ({ x: xi / 256, y: yi / 256 }));
+
+/** Four arbitrary dyadic points: covers bow-ties, collinear and coincident corners. */
+const dyadicQuad: fc.Arbitrary<Quad> = fc
+  .tuple(dyadicPoint, dyadicPoint, dyadicPoint, dyadicPoint)
+  .map((ps): Quad => [ps[0], ps[1], ps[2], ps[3]]);
+
+/** Four arbitrary grid points (step 1e-4, inexact). */
+const gridQuad: fc.Arbitrary<Quad> = fc
+  .tuple(gridPoint, gridPoint, gridPoint, gridPoint)
+  .map((ps): Quad => [ps[0], ps[1], ps[2], ps[3]]);
+
+/** A Convex_Order quad with two adjacent corners swapped: a bow-tie. */
+const bowTieQuad: fc.Arbitrary<Quad> = fc
+  .tuple(orderedConvexQuad, fc.nat(3))
+  .map(([q, i]) => {
+    const out = [...q];
+    const j = (i + 1) % 4;
+    [out[i], out[j]] = [out[j], out[i]];
+    return out as unknown as Quad;
+  });
+
+/** A Convex_Order quad shrunk about its first corner by 2^-k (k in 4..12): tiny quads. */
+const tinyQuad: fc.Arbitrary<Quad> = fc
+  .tuple(orderedConvexQuad, fc.integer({ min: 4, max: 12 }))
+  .map(([q, k]) => {
+    const f = 2 ** -k;
+    const o = q[0];
+    return q.map((p) => ({ x: o.x + (p.x - o.x) * f, y: o.y + (p.y - o.y) * f })) as unknown as Quad;
+  });
+
+/** Axis-aligned rectangle with power-of-two sides at a dyadic origin, in Convex_Order (TL, TR, BR, BL). */
+const pow2Rect = fc
+  .record({
+    xi: fc.integer({ min: 0, max: 64 }),
+    yi: fc.integer({ min: 0, max: 64 }),
+    a: fc.integer({ min: 0, max: 6 }),
+    b: fc.integer({ min: 0, max: 10 }),
+    swap: fc.boolean(),
+  })
+  .map(({ xi, yi, a, b, swap }) => {
+    const x0 = xi / 64;
+    const y0 = yi / 64;
+    const w = 2 ** -(swap ? b : a);
+    const h = 2 ** -(swap ? a : b);
+    const q: Quad = [
+      { x: x0, y: y0 },
+      { x: x0 + w, y: y0 },
+      { x: x0 + w, y: y0 + h },
+      { x: x0, y: y0 + h },
+    ];
+    return { q, area: w * h, ratio: Math.min(w, h) / Math.max(w, h) };
+  });
+
+/** A quad with one coordinate replaced by NaN or ±Infinity. */
+const nonFiniteQuad: fc.Arbitrary<Quad> = fc
+  .tuple(
+    fc.oneof(orderedConvexQuad, dyadicQuad),
+    fc.nat(3),
+    fc.boolean(),
+    fc.constantFrom(Number.NaN, Infinity, -Infinity),
+  )
+  .map(([q, i, onX, v]) => q.map((p, j) => (j === i ? (onX ? { x: v, y: p.y } : { x: p.x, y: v }) : p)) as unknown as Quad);
+
+/** Min_Quad_Area in [0.001, 0.25] and Min_Aspect_Ratio in [0.05, 1.0], integer-derived. */
+const minAreaArb = fc.integer({ min: 1, max: 250 }).map((n) => n / 1000);
+const minAspectArb = fc.integer({ min: 50, max: 1000 }).map((n) => n / 1000);
+
+/** A quad and limits, including rectangles sitting exactly on (or just past) a limit. */
+const validatorCase: fc.Arbitrary<{ q: Quad; minArea: number; minAspect: number }> = fc.oneof(
+  fc.record({
+    q: fc.oneof(orderedConvexQuad, convexQuad.map((p): Quad => [p[0], p[1], p[2], p[3]]), bowTieQuad, tinyQuad, dyadicQuad, gridQuad, nonFiniteQuad),
+    minArea: minAreaArb,
+    minAspect: minAspectArb,
+  }),
+  // Thin and exact-limit rectangles: limits drawn at, just above, or randomly around the exact values.
+  fc
+    .tuple(pow2Rect, fc.constantFrom('at', 'above', 'random'), fc.constantFrom('at', 'above', 'random'), minAreaArb, minAspectArb)
+    .map(([r, am, rm, ra, rr]) => {
+      const pick = (mode: string, exact: number, rand: number): number =>
+        mode === 'at' ? exact : mode === 'above' ? exact * (1 + Number.EPSILON) : rand;
+      return { q: r.q, minArea: pick(am, r.area, ra), minAspect: pick(rm, r.ratio, rr) };
+    }),
+);
+
+describe('Property 17: validator matches the reference rules', () => {
+  // Feature: portal-gesture, Property 17: Validator matches the reference rules
+  it('accepts or rejects exactly as the reference, with the same reason, returning the same quad on success', () => {
+    fc.assert(
+      fc.property(validatorCase, ({ q, minArea, minAspect }) => {
+        const coords = q.map((p) => ({ x: p.x, y: p.y }));
+        const expected = referenceValidate(q, minArea, minAspect);
+        const res = validateQuad(q, minArea, minAspect);
+        if (expected === 'ok') {
+          expect(res.ok).toBe(true);
+          if (res.ok) expect(res.quad).toBe(q);
+        } else {
+          expect(res).toEqual({ ok: false, reason: expected });
+        }
+        // 8.8: corners are untouched.
+        for (let i = 0; i < 4; i++) expectSamePoint(q[i], coords[i]);
+      }),
+      { numRuns: 500 },
+    );
+  });
+
+  it('does not reject a rectangle whose area and aspect equal the limits exactly', () => {
+    fc.assert(
+      fc.property(pow2Rect, ({ q, area, ratio }) => {
+        // Exactness check: the shoelace area of these rectangles is the exact product w * h.
+        expect(Math.abs(signedArea2(q)) / 2).toBe(area);
+        const res = validateQuad(q, area, ratio);
+        expect(res.ok).toBe(true);
+        if (res.ok) expect(res.quad).toBe(q);
+        expect(validateQuad(q, area * (1 + Number.EPSILON), ratio)).toEqual({ ok: false, reason: 'area' });
+        if (ratio < 1) expect(validateQuad(q, area, ratio * (1 + Number.EPSILON))).toEqual({ ok: false, reason: 'aspect' });
+      }),
+      RUNS,
+    );
+  });
+
+  it('checks non-finite before area, area before aspect, aspect before convexity', () => {
+    // Bow-tie that is also tiny and thin, with a NaN: non-finite wins.
+    const nan: Quad = [{ x: 0, y: 0 }, { x: Number.NaN, y: 0 }, { x: 0, y: 1e-6 }, { x: 1e-3, y: 1e-6 }];
+    expect(validateQuad(nan, 0.02, 0.25)).toEqual({ ok: false, reason: 'non-finite' });
+    // Tiny, thin bow-tie: area wins.
+    const tiny: Quad = [{ x: 0, y: 0 }, { x: 1e-3, y: 1e-6 }, { x: 1e-3, y: 0 }, { x: 0, y: 1e-6 }];
+    expect(validateQuad(tiny, 0.02, 0.25)).toEqual({ ok: false, reason: 'area' });
+    // Large, thin, non-convex (one reflex corner): aspect wins.
+    const thin: Quad = [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 0.5, y: 0.02 }, { x: 0, y: 0.1 }];
+    expect(validateQuad(thin, 0.02, 0.25)).toEqual({ ok: false, reason: 'aspect' });
+    // Bow-tie of good size (area 0.2) and aspect (≈ 0.42): not-convex.
+    const bow: Quad = [{ x: 0, y: 0 }, { x: 1, y: 1 }, { x: 1, y: 0 }, { x: 0, y: 0.6 }];
+    expect(validateQuad(bow, 0.02, 0.25)).toEqual({ ok: false, reason: 'not-convex' });
+  });
+});
