@@ -1,3 +1,5 @@
+// @vitest-environment node
+import { readFileSync } from 'node:fs';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import type { Landmark } from '../inference/HandTracker.ts';
@@ -7,8 +9,11 @@ import {
   fromGl,
   INDEX_TIP,
   mirror,
+  normalizeGlsl,
   orderCorners,
+  POINT_IN_QUAD_GLSL_CANONICAL,
   pointInQuad,
+  pointInQuadGlslRef,
   scaleQuad,
   signedArea2,
   THUMB_TIP,
@@ -888,5 +893,137 @@ describe('Property 23: Point_In_Quad_Test is winding-independent and edge-inclus
       ),
       RUNS,
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Property 24
+// ---------------------------------------------------------------------------
+
+interface GlSize { readonly w: number; readonly h: number }
+
+/**
+ * A strictly convex quad in GL_Space pixels with every corner in [-w, 2w] x [-h, 2h]: four sorted
+ * angles on a rotated ellipse built in canvas units (x / w, y / h), then scaled by (w, h). The
+ * ellipse fits in a disc of radius r whose centre keeps the disc inside [-1, 2]^2. Integer-derived.
+ */
+function glConvexQuad(size: GlSize): fc.Arbitrary<Quad> {
+  return fc
+    .record({
+      ticks: fc.uniqueArray(fc.integer({ min: 0, max: 35_999 }), { minLength: 4, maxLength: 4 }),
+      rT: fc.integer({ min: 1, max: 1500 }),
+      ryT: fc.integer({ min: 1, max: 100 }),
+      rotT: fc.integer({ min: 0, max: 35_999 }),
+      cxT: fc.integer({ min: 0, max: 1000 }),
+      cyT: fc.integer({ min: 0, max: 1000 }),
+    })
+    .map(({ ticks, rT, ryT, rotT, cxT, cyT }) => {
+      const toRad = (t: number): number => (t / 36_000) * 2 * Math.PI;
+      const r = rT / 1000;
+      const rx = r;
+      const ry = (r * ryT) / 100;
+      const cx = -1 + r + ((3 - 2 * r) * cxT) / 1000;
+      const cy = -1 + r + ((3 - 2 * r) * cyT) / 1000;
+      const cr = Math.cos(toRad(rotT));
+      const sr = Math.sin(toRad(rotT));
+      return [...ticks]
+        .sort((a, b) => a - b)
+        .map((t) => {
+          const ex = rx * Math.cos(toRad(t));
+          const ey = ry * Math.sin(toRad(t));
+          return { x: (cx + ex * cr - ey * sr) * size.w, y: (cy + ex * sr + ey * cr) * size.h };
+        }) as unknown as Quad;
+    });
+}
+
+/**
+ * Sample points in [-w, 2w] x [-h, 2h]: uniform on a 1/64 px grid, inside the quad (integer
+ * convex weights), or offset from an edge by 2·band to 2000·band along the edge normal.
+ */
+function glSamplePoint(size: GlSize, q: Quad, band: number): fc.Arbitrary<Vec2> {
+  const clampRange = (p: Vec2): Vec2 => ({
+    x: Math.min(2 * size.w, Math.max(-size.w, p.x)),
+    y: Math.min(2 * size.h, Math.max(-size.h, p.y)),
+  });
+  const uniform = fc
+    .record({ nx: fc.integer({ min: 0, max: 3 * size.w * 64 }), ny: fc.integer({ min: 0, max: 3 * size.h * 64 }) })
+    .map(({ nx, ny }) => ({ x: -size.w + nx / 64, y: -size.h + ny / 64 }));
+  const interior = fc
+    .array(fc.integer({ min: 0, max: 1000 }), { minLength: 4, maxLength: 4 })
+    .map((ws) => {
+      const sum = ws[0] + ws[1] + ws[2] + ws[3] || 1;
+      let x = 0;
+      let y = 0;
+      for (let i = 0; i < 4; i++) {
+        x += (q[i].x * ws[i]) / sum;
+        y += (q[i].y * ws[i]) / sum;
+      }
+      return clampRange({ x, y });
+    });
+  const nearEdge = fc
+    .record({ edge: fc.nat(3), t: fc.integer({ min: 0, max: 1024 }), m: fc.integer({ min: 100, max: 100_000 }), out: fc.boolean() })
+    .map(({ edge, t, m, out }) => {
+      const a = q[edge];
+      const b = q[(edge + 1) % 4];
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const off = ((out ? 1 : -1) * band * m) / 50;
+      return clampRange({ x: a.x + (dx * t) / 1024 - (dy / len) * off, y: a.y + (dy * t) / 1024 + (dx / len) * off });
+    });
+  return fc.oneof(uniform, interior, nearEdge);
+}
+
+/** A canvas up to maxW x maxH, a strictly convex quad on it and a sample point clear of every edge line by band. */
+function glCase(maxW: number, maxH: number, band: number): fc.Arbitrary<{ q: Quad; p: Vec2 }> {
+  return fc
+    .record({ w: fc.integer({ min: 16, max: maxW }), h: fc.integer({ min: 16, max: maxH }) })
+    .chain((size) => glConvexQuad(size).chain((q) => glSamplePoint(size, q, band).map((p) => ({ q, p }))));
+}
+
+/** True when q is strictly convex (all four turns have the same non-zero sign, double precision). */
+function strictlyConvex(q: Quad): boolean {
+  const t = [0, 1, 2, 3].map((i) => turn(q[i], q[(i + 1) % 4], q[(i + 2) % 4]));
+  return t.every((v) => v > 0) || t.every((v) => v < 0);
+}
+
+/** Smallest distance from p to the four edge lines of q (double precision). */
+function edgeLineDistance(p: Vec2, q: Quad): number {
+  let d = Infinity;
+  for (let i = 0; i < 4; i++) {
+    const a = q[i];
+    const b = q[(i + 1) % 4];
+    d = Math.min(d, Math.abs(orient(a, b, p)) / Math.hypot(b.x - a.x, b.y - a.y));
+  }
+  return d;
+}
+
+describe('Property 24: TypeScript and GLSL Point_In_Quad_Test agree', () => {
+  // Feature: portal-gesture, Property 24: TypeScript and GLSL Point_In_Quad_Test agree
+  it('double transcription equals pointInQuad beyond 1e-4 px of every edge line, in every corner order', () => {
+    fc.assert(
+      fc.property(glCase(3840, 2160, 1e-4), ({ q, p }) => {
+        fc.pre(strictlyConvex(q) && edgeLineDistance(p, q) >= 1e-4);
+        for (const o of allOrders(q)) expect(pointInQuadGlslRef(p, o)).toBe(pointInQuad(p, o));
+      }),
+      { numRuns: 500 },
+    );
+  });
+
+  it('float32 (Math.fround) transcription equals pointInQuad beyond 1e-2 px for canvases up to 1280 x 720', () => {
+    fc.assert(
+      fc.property(glCase(1280, 720, 1e-2), ({ q, p }) => {
+        fc.pre(strictlyConvex(q) && edgeLineDistance(p, q) >= 1e-2);
+        for (const o of allOrders(q)) expect(pointInQuadGlslRef(p, o, Math.fround)).toBe(pointInQuad(p, o));
+      }),
+      { numRuns: 500 },
+    );
+  });
+
+  it('source lock: point_in_quad.glsl matches the canonical copy beside pointInQuadGlslRef', () => {
+    const src = readFileSync(new URL('../shaders/point_in_quad.glsl', import.meta.url), 'utf8');
+    expect(normalizeGlsl(src)).toBe(normalizeGlsl(POINT_IN_QUAD_GLSL_CANONICAL));
+    // The normaliser removes comments and whitespace only.
+    expect(normalizeGlsl('a /* x */ b // y\n  c')).toBe('abc');
   });
 });
