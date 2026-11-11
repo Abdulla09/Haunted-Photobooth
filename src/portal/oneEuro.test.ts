@@ -2,7 +2,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { mulberry32 } from '../app/rng.ts';
 import type { Quad, Vec2 } from './geometry.ts';
-import { CornerSmoother } from './oneEuro.ts';
+import { CornerSmoother, OneEuroFilter } from './oneEuro.ts';
 import { resolvePortalConfig } from './portalConfig.ts';
 
 /** Smoother parameters from the CONFIG defaults. */
@@ -272,6 +272,55 @@ describe('Property 15: Rejected smoother updates leave the state unchanged', () 
         expect(smoother.update(bad, nowMs)).toBe(bad);
 
         expectSameFuture(smoother, twin, lastMs, suffix);
+      }),
+      { numRuns: 200 },
+    );
+  });
+});
+
+/** Flattens a quad to 8 coordinates: index 2i is corner i's x, 2i + 1 its y. */
+function flat(q: Quad): number[] {
+  return q.flatMap((p) => [p.x, p.y]);
+}
+
+describe('Property 16: Smoother coordinates are independent', () => {
+  // Feature: portal-gesture, Property 16: Smoother coordinates are independent
+  const nonEmptyHistoryArb = historyArb.filter((h) => h.steps.length > 0);
+  const variantArb = nonEmptyHistoryArb.chain((history) =>
+    fc.record({
+      history: fc.constant(history),
+      index: fc.integer({ min: 0, max: 7 }),
+      alt: fc.array(coordArb, { minLength: history.steps.length, maxLength: history.steps.length }),
+    }),
+  );
+
+  it('changing one coordinate leaves the other seven outputs identical, and each matches a standalone filter', () => {
+    fc.assert(
+      fc.property(variantArb, ({ history, index, alt }) => {
+        const a = new CornerSmoother(PARAMS);
+        const b = new CornerSmoother(PARAMS);
+        const solo = Array.from({ length: 8 }, () => new OneEuroFilter(PARAMS));
+        const soloAlt = new OneEuroFilter(PARAMS);
+        let t = history.startMs;
+        let prevT = t;
+        history.steps.forEach((step, n) => {
+          const coordsA = flat(step.quad);
+          const coordsB = coordsA.slice();
+          coordsB[index] = alt[n];
+          const quadB = [0, 1, 2, 3].map((i) => ({ x: coordsB[2 * i], y: coordsB[2 * i + 1] })) as unknown as Quad;
+
+          const outA = flat(a.update(step.quad, t));
+          const outB = flat(b.update(quadB, t));
+          // Same dt the smoother uses: 0 on the first update, then the elapsed seconds.
+          const dtSec = n === 0 ? 0 : (t - prevT) / 1000;
+          for (let k = 0; k < 8; k++) {
+            if (k !== index) expect(outB[k]).toBe(outA[k]);
+            expect(outA[k]).toBe(solo[k].filter(coordsA[k], dtSec));
+          }
+          expect(outB[index]).toBe(soloAlt.filter(coordsB[index], dtSec));
+          prevT = t;
+          t += step.dtMs;
+        });
       }),
       { numRuns: 200 },
     );
