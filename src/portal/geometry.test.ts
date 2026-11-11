@@ -2,6 +2,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import type { Landmark } from '../inference/HandTracker.ts';
 import {
+  alignCycle,
   extractCorners,
   fromGl,
   INDEX_TIP,
@@ -11,6 +12,7 @@ import {
   THUMB_TIP,
   toGl,
   validateQuad,
+  type Quad,
   type Vec2,
 } from './geometry.ts';
 
@@ -467,5 +469,135 @@ describe('Property 10: convex input gives a clockwise simple quad starting at th
     const br = { x: 1, y: 1 };
     const bl = { x: 0, y: 1 };
     expect(orderCorners([br, tl, bl, tr])).toEqual([tl, tr, br, bl]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Property 31
+// ---------------------------------------------------------------------------
+
+/** Summed squared distance from `q` to `prev`, corner by corner (same summation order as alignCycle). */
+function cycleCost(prev: Quad, q: Quad): number {
+  let cost = 0;
+  for (let i = 0; i < 4; i++) {
+    const dx = q[i].x - prev[i].x;
+    const dy = q[i].y - prev[i].y;
+    cost += dx * dx + dy * dy;
+  }
+  return Number.isNaN(cost) ? Infinity : cost;
+}
+
+/** Rotation k of `q`: element i is q[(i + k) % 4]. */
+function rotate(q: Quad, k: number): Quad {
+  return [q[k % 4], q[(1 + k) % 4], q[(2 + k) % 4], q[(3 + k) % 4]];
+}
+
+/** The rotation index k with out[i] === q[(i + k) % 4] for all i, or -1. */
+function rotationIndex(q: Quad, out: Quad): number {
+  for (let k = 0; k < 4; k++) {
+    if ([0, 1, 2, 3].every((i) => out[i] === q[(i + k) % 4])) return k;
+  }
+  return -1;
+}
+
+/** A Convex_Order quad (output of the Corner_Orderer on a convex input). */
+const orderedConvexQuad: fc.Arbitrary<Quad> = convexQuad.map((pts) => orderCorners(pts));
+
+/** Integer-derived point in [-1, 2] x [-1, 2] (step 1e-4). */
+const gridPoint: fc.Arbitrary<Vec2> = fc
+  .record({ xi: fc.integer({ min: -10_000, max: 20_000 }), yi: fc.integer({ min: -10_000, max: 20_000 }) })
+  .map(({ xi, yi }) => ({ x: xi / 10_000, y: yi / 10_000 }));
+
+/** Any previous quad: a Convex_Order quad or four arbitrary points. */
+const anyPrevQuad: fc.Arbitrary<Quad> = fc.oneof(
+  orderedConvexQuad,
+  fc.tuple(gridPoint, gridPoint, gridPoint, gridPoint).map((ps): Quad => [ps[0], ps[1], ps[2], ps[3]]),
+);
+
+/** Length of the shortest side of a quad. */
+function shortestSide(q: Quad): number {
+  let s = Infinity;
+  for (let i = 0; i < 4; i++) s = Math.min(s, Math.hypot(q[(i + 1) % 4].x - q[i].x, q[(i + 1) % 4].y - q[i].y));
+  return s;
+}
+
+describe('Property 31: cycle alignment keeps the cycle and picks the closest rotation', () => {
+  // Feature: portal-gesture, Property 31: Cycle alignment keeps the cycle and picks the closest rotation
+  it('returns a cyclic rotation of next with the least summed squared distance, ties keeping rotation 0', () => {
+    fc.assert(
+      fc.property(anyPrevQuad, orderedConvexQuad, (prev, next) => {
+        const out = alignCycle(prev, next);
+        const k = rotationIndex(next, out);
+        expect(k).toBeGreaterThanOrEqual(0);
+
+        // Same winding: the shoelace sign is unchanged.
+        expect(Math.sign(signedArea2(out))).toBe(Math.sign(signedArea2(next)));
+
+        const costs = [0, 1, 2, 3].map((j) => cycleCost(prev, rotate(next, j)));
+        const best = Math.min(...costs);
+        expect(cycleCost(prev, out)).toBeLessThanOrEqual(best);
+
+        // Ties keep rotation 0, which is next itself.
+        if (costs[0] <= best) expect(out).toBe(next);
+      }),
+      RUNS,
+    );
+  });
+
+  it('returns next itself when prev is null', () => {
+    fc.assert(
+      fc.property(orderedConvexQuad, (next) => {
+        expect(alignCycle(null, next)).toBe(next);
+      }),
+      RUNS,
+    );
+  });
+
+  it('keeps rotation 0 on exact ties (all rotations equally far)', () => {
+    // Integer rectangles around an integer centre: every rotation costs exactly 4 * (a² + b²).
+    const rect = fc.record({
+      cx: fc.integer({ min: -50, max: 50 }),
+      cy: fc.integer({ min: -50, max: 50 }),
+      a: fc.integer({ min: 1, max: 50 }),
+      b: fc.integer({ min: 1, max: 50 }),
+    });
+    fc.assert(
+      fc.property(rect, ({ cx, cy, a, b }) => {
+        const next: Quad = [
+          { x: cx - a, y: cy - b },
+          { x: cx + a, y: cy - b },
+          { x: cx + a, y: cy + b },
+          { x: cx - a, y: cy + b },
+        ];
+        const c = { x: cx, y: cy };
+        expect(alignCycle([c, c, c, c], next)).toBe(next);
+      }),
+      RUNS,
+    );
+  });
+
+  it('undoes a rotation by k plus noise below a quarter of the shortest side, matching prev position by position', () => {
+    const noise = fc.array(
+      fc.record({ r: fc.integer({ min: 0, max: 990 }), t: fc.integer({ min: 0, max: 35_999 }) }),
+      { minLength: 4, maxLength: 4 },
+    );
+    fc.assert(
+      fc.property(orderedConvexQuad, fc.integer({ min: 0, max: 3 }), noise, (prev, k, ns) => {
+        const quarter = shortestSide(prev) / 4;
+        // next[i] is prev[(i + k) % 4] moved by less than a quarter of the shortest side.
+        const next: Quad = rotate(prev, k).map((p, i) => {
+          const r = (ns[i].r / 1000) * quarter;
+          const t = (ns[i].t / 36_000) * 2 * Math.PI;
+          return { x: p.x + r * Math.cos(t), y: p.y + r * Math.sin(t) };
+        }) as unknown as Quad;
+
+        const out = alignCycle(prev, next);
+        for (let i = 0; i < 4; i++) {
+          expect(out[i]).toBe(next[(i - k + 4) % 4]);
+          expect(Math.hypot(out[i].x - prev[i].x, out[i].y - prev[i].y)).toBeLessThan(quarter);
+        }
+      }),
+      RUNS,
+    );
   });
 });
