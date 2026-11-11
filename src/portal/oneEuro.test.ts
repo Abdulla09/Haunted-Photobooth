@@ -1,5 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import { mulberry32 } from '../app/rng.ts';
 import type { Quad, Vec2 } from './geometry.ts';
 import { CornerSmoother } from './oneEuro.ts';
 import { resolvePortalConfig } from './portalConfig.ts';
@@ -129,6 +130,56 @@ describe('Property 13: Smoother never overshoots', () => {
         }
       }),
       { numRuns: 200 },
+    );
+  });
+});
+
+/** Population standard deviation of a series. */
+function stdDev(values: readonly number[]): number {
+  let mean = 0;
+  for (const v of values) mean += v;
+  mean /= values.length;
+  let sq = 0;
+  for (const v of values) sq += (v - mean) * (v - mean);
+  return Math.sqrt(sq / values.length);
+}
+
+describe('Property 14: Smoother halves the noise', () => {
+  // Feature: portal-gesture, Property 14: Smoother halves the noise
+  it('cuts the standard deviation of uniform ±0.005 noise on a fixed point to at most half', () => {
+    const UPDATES = 300;
+    const SKIP = 30; // Measure updates 31 to 300.
+    const DT_MS = 1000 / 30;
+    const NOISE = 0.005;
+    const unitArb = fc.double({ min: 0.1, max: 0.9, noNaN: true });
+    const pointArb: fc.Arbitrary<Vec2> = fc.record({ x: unitArb, y: unitArb });
+    const fixedQuadArb: fc.Arbitrary<Quad> = fc.tuple(pointArb, pointArb, pointArb, pointArb);
+    const seedArb = fc.integer({ min: 0, max: 0xffffffff });
+
+    fc.assert(
+      fc.property(fixedQuadArb, seedArb, (fixed, seed) => {
+        const rand = mulberry32(seed);
+        const noise = (): number => (rand() * 2 - 1) * NOISE;
+        const smoother = new CornerSmoother(PARAMS);
+        // Index 2i is corner i's x, 2i + 1 its y.
+        const inputs: number[][] = Array.from({ length: 8 }, () => []);
+        const outputs: number[][] = Array.from({ length: 8 }, () => []);
+        for (let n = 0; n < UPDATES; n++) {
+          const quad = fixed.map((p) => ({ x: p.x + noise(), y: p.y + noise() })) as unknown as Quad;
+          const out = smoother.update(quad, n * DT_MS);
+          if (n < SKIP) continue;
+          for (let i = 0; i < 4; i++) {
+            inputs[2 * i].push(quad[i].x);
+            inputs[2 * i + 1].push(quad[i].y);
+            outputs[2 * i].push(out[i].x);
+            outputs[2 * i + 1].push(out[i].y);
+          }
+        }
+        for (let k = 0; k < 8; k++) {
+          expect(stdDev(outputs[k])).toBeLessThanOrEqual(0.5 * stdDev(inputs[k]));
+        }
+      }),
+      { numRuns: 100 },
     );
   });
 });
