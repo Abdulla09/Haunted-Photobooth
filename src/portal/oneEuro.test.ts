@@ -62,3 +62,25 @@ describe('Property 11: Smoother first update is the identity', () => {
     );
   });
 });
+
+describe('Property 12: Constant input is a fixed point', () => {
+  // Feature: portal-gesture, Property 12: Constant input is a fixed point
+  it('returns the constant input on every update, first included', () => {
+    const timesArb = fc.record({
+      startMs: nowMsArb,
+      dtsMs: fc.array(fc.double({ min: 1, max: 500, noNaN: true }), { minLength: 0, maxLength: 30 }),
+    });
+    fc.assert(
+      fc.property(finiteQuadArb, timesArb, (quad, times) => {
+        const smoother = new CornerSmoother(PARAMS);
+        let t = times.startMs;
+        expectQuadClose(smoother.update(quad, t), quad);
+        for (const dt of times.dtsMs) {
+          t += dt;
+          expectQuadClose(smoother.update(quad, t), quad);
+        }
+      }),
+      { numRuns: 200 },
+    );
+  });
+});
