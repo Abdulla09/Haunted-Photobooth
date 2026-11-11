@@ -97,3 +97,27 @@ describe('Property 5: corner extraction and mirroring', () => {
     );
   });
 });
+
+// ---------------------------------------------------------------------------
+// Property 6
+// ---------------------------------------------------------------------------
+
+/** A point in the unit square [0, 1] x [0, 1]. */
+const unitPoint: fc.Arbitrary<Vec2> = fc.record({
+  x: fc.double({ min: 0, max: 1, noNaN: true }),
+  y: fc.double({ min: 0, max: 1, noNaN: true }),
+});
+
+describe('Property 6: mirror is an involution', () => {
+  // Feature: portal-gesture, Property 6: Mirror is an involution
+  it('mirror(mirror(p)) equals p within 1e-12 for any point in the unit square', () => {
+    fc.assert(
+      fc.property(unitPoint, (p) => {
+        const back = mirror(mirror(p));
+        expect(Math.abs(back.x - p.x)).toBeLessThanOrEqual(1e-12);
+        expect(Math.abs(back.y - p.y)).toBeLessThanOrEqual(1e-12);
+      }),
+      RUNS,
+    );
+  });
+});
