@@ -357,3 +357,77 @@ describe('PortalController scale invariant', () => {
     );
   });
 });
+
+// ---------------------------------------------------------------------------
+// Property 21
+// ---------------------------------------------------------------------------
+
+/** Replacement inputs for one update: any gesture flag and hands kind, biased towards good. */
+const altInputArb: fc.Arbitrary<{ gestureActive: boolean; hands: Landmark[][] }> = fc.record({
+  gestureActive: fc.oneof({ weight: 3, arbitrary: fc.constant(true) }, { weight: 1, arbitrary: fc.constant(false) }),
+  kind: kindArb,
+}).chain(({ gestureActive, kind }) => handsByKind[kind].map((hands) => ({ gestureActive, hands })));
+
+describe('PortalController grace period and closing', () => {
+  // Feature: portal-gesture, Property 21: Grace timing and closing are input-independent
+  it('enters closing exactly on the first failing update more than grace after the run start; good updates clear the run', () => {
+    fc.assert(
+      fc.property(scenarioArb({ grace: fc.integer({ min: 0, max: 1000 }) }), (s) => {
+        const traces = runScenario(s);
+        const accepted = acceptedQuads(s, traces);
+        let failStart: number | null = null;
+        let prevScale = 0;
+        traces.forEach((t, i) => {
+          const now = t.input.nowMs;
+          const { state, scale } = t.view;
+          if (t.before === 'opening' || t.before === 'open') {
+            if (accepted[i] !== null) {
+              // 9.4: a good update keeps opening/open, never lowers the scale, and clears the run.
+              expect(state === 'opening' || state === 'open').toBe(true);
+              expect(scale).toBeGreaterThanOrEqual(prevScale);
+              failStart = null;
+            } else {
+              // 9.3, 8.6: the run starts at its first failing update; 9.5: close strictly after grace.
+              if (failStart === null) failStart = now;
+              const expired = now - failStart > s.params.graceMs;
+              if (expired) {
+                expect(state).toBe('closing');
+                failStart = null;
+              } else {
+                expect(state === 'opening' || state === 'open').toBe(true);
+                expect(scale).toBeGreaterThanOrEqual(prevScale);
+              }
+            }
+          } else {
+            // Closed and closing never enter closing from a grace run; a fresh open starts with no run.
+            expect(t.before === 'closed' && state === 'closing').toBe(false);
+            failStart = null;
+          }
+          prevScale = scale;
+        });
+      }),
+      RUNS,
+    );
+  });
+
+  // Feature: portal-gesture, Property 21: Grace timing and closing are input-independent
+  it('inputs during closing change no later state, scale or quad', () => {
+    const arb = scenarioArb({ grace: fc.integer({ min: 0, max: 1000 }) }).chain((s) =>
+      fc.tuple(fc.constant(s), fc.array(altInputArb, { minLength: s.steps.length, maxLength: s.steps.length })));
+    fc.assert(
+      fc.property(arb, ([s, alts]) => {
+        const base = runScenario(s);
+        // Same time steps; every update that starts in closing gets different inputs (9.7).
+        const altSteps: Step[] = s.steps.map((st, i) =>
+          base[i].before === 'closing'
+            ? { ...st, gestureActive: alts[i].gestureActive, hands: alts[i].hands, kind: 'none' }
+            : st);
+        const alt = runScenario({ ...s, steps: altSteps });
+        expect(alt.map((t) => t.view.state)).toEqual(base.map((t) => t.view.state));
+        expect(alt.map((t) => t.view.scale)).toEqual(base.map((t) => t.view.scale));
+        expect(alt.map((t) => t.view.quad)).toEqual(base.map((t) => t.view.quad));
+      }),
+      RUNS,
+    );
+  });
+});
