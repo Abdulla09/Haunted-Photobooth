@@ -177,4 +177,22 @@ describe('Pipeline', () => {
     expect(grades).toBeLessThanOrEqual(73);
     expect(composites).toBe(360);
   });
+
+  it('runs only the feed while closed, for both background settings, across toggles and a resize', () => {
+    const { passes, log } = makeSpies();
+    const pipeline = new Pipeline(passes);
+    // Background on, off, toggled back and forth every frame, with a resize midway.
+    const bgSequence = [true, true, false, false, true, false, true, true, false, false, true, false];
+    const perFrame: PassKey[][] = [];
+    for (let i = 0; i < bgSequence.length; i++) {
+      if (i === 6) pipeline.resize(1280, 720);
+      log.length = 0;
+      // Steps of 50 ms so the twos index changes every frame or two.
+      pipeline.render(frameStub(5_000 + i * 50, 'closed', bgSequence[i], i % 3 !== 0));
+      perFrame.push([...log]);
+    }
+    for (const calls of perFrame) expect(calls).toEqual(['feed']);
+    const all = perFrame.flat();
+    for (const k of [...COMIC_ORDER, 'composite'] as PassKey[]) expect(all).not.toContain(k);
+  });
 });
