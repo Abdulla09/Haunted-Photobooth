@@ -15,6 +15,7 @@ import { ModeController } from '../mode/ModeController'
 import type { FrameState } from '../passes/Pass'
 import { Pipeline } from '../passes/Pipeline'
 import { twosIndex } from '../passes/twos'
+import { CLOSED_VIEW } from '../portal/PortalController'
 import { Recorder } from '../recorder/Recorder'
 import { ShatterDriver } from '../shatter/ShatterDriver'
 import { timeline } from '../shatter/timeline'
@@ -279,6 +280,7 @@ export class App {
       face: this.faceSmoother.state,
       hasSegmenter: (this.inference?.hasSegmenter ?? false) && this.hasMask,
       transition,
+      portal: CLOSED_VIEW,
       targets,
     }
     this.pipeline.render(state)

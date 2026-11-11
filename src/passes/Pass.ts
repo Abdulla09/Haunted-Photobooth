@@ -1,6 +1,7 @@
 import type { GlContext } from '../gl/GlContext.ts';
 import type { Target } from '../gl/Targets.ts';
 import type { FaceState } from '../inference/poseMath.ts';
+import type { PortalView } from '../portal/PortalController.ts';
 
 export type Mode = 'normal' | 'transitioning' | 'monster';
 
@@ -40,6 +41,8 @@ export interface FrameState {
   face: FaceState;
   hasSegmenter: boolean;
   transition: { progress: TransitionSnapshot; origin: { x: number; y: number } } | null;
+  /** Portal state for this display frame (Screen_Space quad, unscaled). */
+  portal: PortalView;
   /** monster: comic scene; grade: print-graded monster image (what is presented); normal: feed for the shatter. */
   targets: { monster: Target; grade: Target; normal: Target };
 }
