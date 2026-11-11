@@ -284,3 +284,73 @@ describe('Property 8: corner ordering preserves the input', () => {
     expect(Number.isNaN(b.x)).toBe(true);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Property 9
+// ---------------------------------------------------------------------------
+
+/** All 24 permutations of the indices 0..3. */
+const PERMS_4: readonly (readonly number[])[] = (() => {
+  const out: number[][] = [];
+  const rec = (prefix: number[], rest: number[]): void => {
+    if (rest.length === 0) out.push(prefix);
+    rest.forEach((v, i) => rec([...prefix, v], [...rest.slice(0, i), ...rest.slice(i + 1)]));
+  };
+  rec([], [0, 1, 2, 3]);
+  return out;
+})();
+
+/** True when no two of the points share both coordinates (Object.is). */
+function coordsDistinct(pts: readonly Vec2[]): boolean {
+  for (let i = 0; i < pts.length; i++) {
+    for (let j = i + 1; j < pts.length; j++) {
+      if (Object.is(pts[i].x, pts[j].x) && Object.is(pts[i].y, pts[j].y)) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Equality notion: separate objects with equal coordinates are interchangeable, so they may
+ * trade places between permutations. The sequence is therefore compared by coordinates
+ * (element-wise Object.is, which tells -0 from +0 and matches NaN), as the design states.
+ * When all four points have distinct coordinates, the returned objects themselves must also
+ * be the same and in the same order.
+ */
+describe('Property 9: corner ordering is confluent', () => {
+  // Feature: portal-gesture, Property 9: Corner ordering is confluent
+  it('returns the identical sequence for every permutation of the same four points', () => {
+    fc.assert(
+      fc.property(anyFour, (pts) => {
+        const ref = orderCorners(pts);
+        const distinct = coordsDistinct(pts);
+        for (const perm of PERMS_4) {
+          const out = orderCorners(perm.map((i) => pts[i]));
+          for (let k = 0; k < 4; k++) {
+            expectSamePoint(out[k], ref[k]);
+            if (distinct) expect(out[k]).toBe(ref[k]);
+          }
+        }
+      }),
+      RUNS,
+    );
+  });
+
+  it('starts every permutation at the point with the smallest y, then the smallest x (6.1)', () => {
+    // NaN has no numeric "smallest"; its place is fixed by the total order and covered above.
+    const finiteFour = anyFour.filter((ps) => ps.every((p) => !Number.isNaN(p.x) && !Number.isNaN(p.y)));
+    fc.assert(
+      fc.property(finiteFour, fc.constantFrom(...PERMS_4), (pts, perm) => {
+        const out = orderCorners(perm.map((i) => pts[i]));
+        // Design: numeric order with -0 before +0 (so (Inf, -0) precedes (0, 0)).
+        const less = (a: number, b: number): boolean => a < b || (a === 0 && b === 0 && Object.is(a, -0) && !Object.is(b, -0));
+        let first = pts[0];
+        for (const p of pts) {
+          if (less(p.y, first.y) || (Object.is(p.y, first.y) && less(p.x, first.x))) first = p;
+        }
+        expectSamePoint(out[0], first);
+      }),
+      RUNS,
+    );
+  });
+});
