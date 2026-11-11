@@ -1,0 +1,227 @@
+import fc from 'fast-check';
+import { describe, expect, it } from 'vitest';
+import type { Landmark } from '../inference/HandTracker.ts';
+import { INDEX_TIP, THUMB_TIP, type Quad, type Vec2 } from './geometry.ts';
+import { PortalController, type PortalInput, type PortalState, type PortalView } from './PortalController.ts';
+import { resolvePortalConfig, type PortalParams } from './portalConfig.ts';
+
+// ---------------------------------------------------------------------------
+// Shared hand builders, input generator and reference helpers
+// ---------------------------------------------------------------------------
+
+const RUNS = { numRuns: 200 };
+
+/** Default params (CONFIG); timing fields are overridden per run. minArea 0.02, minAspect 0.25. */
+const BASE: PortalParams = resolvePortalConfig();
+
+/** Kind of hand input on one update. Only `good` passes the Quad_Validator. */
+export type HandsKind = 'good' | 'tiny' | 'bowtie' | 'nan' | 'none';
+
+export interface Step {
+  readonly gestureActive: boolean;
+  readonly kind: HandsKind;
+  /** Hand list handed to the controller (unmirrored landmark space). */
+  readonly hands: readonly (readonly Landmark[])[];
+  /** Time step from the previous update in ms (≥ 0). */
+  readonly dt: number;
+}
+
+export interface Scenario {
+  readonly params: PortalParams;
+  readonly startMs: number;
+  readonly steps: readonly Step[];
+}
+
+/** A 21-landmark hand with filler landmarks and the given index and thumb tips. */
+function hand(indexTip: Vec2, thumbTip: Vec2): Landmark[] {
+  const lm: Landmark[] = [];
+  for (let i = 0; i < 21; i++) lm.push({ x: 0.5, y: 0.5, z: 0 });
+  lm[INDEX_TIP] = { x: indexTip.x, y: indexTip.y, z: 0.1 };
+  lm[THUMB_TIP] = { x: thumbTip.x, y: thumbTip.y, z: -0.1 };
+  return lm;
+}
+
+/**
+ * Two hands whose index / thumb tips form `screenQuad` (Screen_Space) after the Mirror_Transform.
+ * `perm[i]` is the screen corner placed in slot i of [hand0 index, hand0 thumb, hand1 index, hand1 thumb].
+ */
+export function handsForQuad(screenQuad: readonly Vec2[], perm: readonly number[] = [0, 1, 2, 3]): Landmark[][] {
+  const unmirror = (p: Vec2): Vec2 => ({ x: 1 - p.x, y: p.y });
+  const s = perm.map((i) => unmirror(screenQuad[i]));
+  return [hand(s[0], s[1]), hand(s[2], s[3])];
+}
+
+function rect(x: number, y: number, w: number, h: number): Quad {
+  return [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }];
+}
+
+const perm4 = fc.shuffledSubarray([0, 1, 2, 3], { minLength: 4, maxLength: 4 });
+
+/** Valid rectangle: area ≥ 0.04 > minArea, aspect ≥ 1/3 > minAspect. */
+const goodQuad = fc.record({
+  x: fc.double({ min: 0.05, max: 0.3, noNaN: true }),
+  y: fc.double({ min: 0.05, max: 0.3, noNaN: true }),
+  w: fc.double({ min: 0.2, max: 0.6, noNaN: true }),
+  h: fc.double({ min: 0.2, max: 0.6, noNaN: true }),
+}).map(({ x, y, w, h }) => rect(x, y, w, h));
+
+/** Rectangle with area ≤ 0.01 < minArea. */
+const tinyQuad = fc.record({
+  x: fc.double({ min: 0.1, max: 0.8, noNaN: true }),
+  y: fc.double({ min: 0.1, max: 0.8, noNaN: true }),
+  w: fc.double({ min: 0.01, max: 0.1, noNaN: true }),
+  h: fc.double({ min: 0.01, max: 0.1, noNaN: true }),
+}).map(({ x, y, w, h }) => rect(x, y, w, h));
+
+/**
+ * Crossed frame: a triangle plus a point inside it. No ordering of these points is convex,
+ * so the validator always rejects it (a reflex corner after Convex_Order).
+ */
+const bowtieQuad = fc.record({
+  x: fc.double({ min: 0.05, max: 0.3, noNaN: true }),
+  y: fc.double({ min: 0.05, max: 0.3, noNaN: true }),
+  s: fc.double({ min: 0.3, max: 0.6, noNaN: true }),
+}).map(({ x, y, s }): Vec2[] => [
+  { x, y }, { x: x + s, y }, { x: x + 0.5 * s, y: y + s }, { x: x + 0.5 * s, y: y + 0.3 * s },
+]);
+
+/** A valid rectangle with one coordinate replaced by NaN or ±Infinity. */
+const nanQuad = fc.tuple(goodQuad, fc.integer({ min: 0, max: 7 }), fc.constantFrom(NaN, Infinity, -Infinity))
+  .map(([q, k, bad]): Vec2[] => q.map((p, i) => (i === k >> 1 ? (k & 1 ? { x: p.x, y: bad } : { x: bad, y: p.y }) : p)));
+
+/** No usable pair of hands: none, one hand, or one hand too short. */
+const noHands: fc.Arbitrary<Landmark[][]> = fc.constantFrom<Landmark[][]>(
+  [],
+  [hand({ x: 0.3, y: 0.3 }, { x: 0.4, y: 0.4 })],
+  [hand({ x: 0.3, y: 0.3 }, { x: 0.4, y: 0.4 }), hand({ x: 0.6, y: 0.6 }, { x: 0.7, y: 0.7 }).slice(0, 20)],
+);
+
+const handsFor = (q: fc.Arbitrary<readonly Vec2[]>): fc.Arbitrary<Landmark[][]> =>
+  fc.tuple(q, perm4).map(([quad, perm]) => handsForQuad(quad, perm));
+
+const handsByKind: { readonly [K in HandsKind]: fc.Arbitrary<Landmark[][]> } = {
+  good: handsFor(goodQuad),
+  tiny: handsFor(tinyQuad),
+  bowtie: handsFor(bowtieQuad),
+  nan: handsFor(nanQuad),
+  none: noHands,
+};
+
+/** Time steps that hit 0, 1, grace ± 1, anim ± 1 and cooldown ± 1 often, plus random values. */
+function dtArb(p: PortalParams): fc.Arbitrary<number> {
+  const edges = [0, 1, p.graceMs - 1, p.graceMs, p.graceMs + 1, p.animMs - 1, p.animMs, p.animMs + 1,
+    p.closeCooldownMs - 1, p.closeCooldownMs, p.closeCooldownMs + 1].map((v) => Math.max(0, v));
+  return fc.oneof(
+    { weight: 3, arbitrary: fc.constantFrom(...edges) },
+    { weight: 2, arbitrary: fc.integer({ min: 0, max: 400 }) },
+  );
+}
+
+const kindArb: fc.Arbitrary<HandsKind> = fc.oneof(
+  { weight: 4, arbitrary: fc.constant<HandsKind>('good') },
+  { weight: 1, arbitrary: fc.constantFrom<HandsKind>('tiny', 'bowtie', 'nan', 'none') },
+);
+
+function stepArb(p: PortalParams, gestureActive: boolean, kind: HandsKind): fc.Arbitrary<Step> {
+  return fc.tuple(dtArb(p), handsByKind[kind]).map(([dt, hands]): Step => ({ gestureActive, kind, hands, dt }));
+}
+
+/**
+ * Steps come in runs of 1 to 8 updates with the same gesture flag and hands kind, so failing runs
+ * outlast the grace, close animations complete and reopen attempts meet the cooldown.
+ */
+function stepsArb(p: PortalParams): fc.Arbitrary<Step[]> {
+  const run = fc.record({
+    gestureActive: fc.oneof({ weight: 3, arbitrary: fc.constant(true) }, { weight: 1, arbitrary: fc.constant(false) }),
+    kind: kindArb,
+    length: fc.integer({ min: 1, max: 8 }),
+  }).chain(({ gestureActive, kind, length }) =>
+    fc.array(stepArb(p, gestureActive, kind), { minLength: length, maxLength: length }));
+  return fc.array(run, { minLength: 1, maxLength: 16 }).map((runs) => runs.flat());
+}
+
+/** Timing overrides on top of BASE; each field in its accepted range. */
+export interface TimingRanges {
+  readonly cooldown?: fc.Arbitrary<number>;
+  readonly grace?: fc.Arbitrary<number>;
+  readonly anim?: fc.Arbitrary<number>;
+}
+
+export function scenarioArb(r: TimingRanges = {}): fc.Arbitrary<Scenario> {
+  return fc.record({
+    closeCooldownMs: r.cooldown ?? fc.integer({ min: 0, max: 2000 }),
+    graceMs: r.grace ?? fc.integer({ min: 0, max: 1000 }),
+    animMs: r.anim ?? fc.integer({ min: 1, max: 1000 }),
+  }).chain((t) => {
+    const params: PortalParams = { ...BASE, ...t };
+    return fc.record({
+      params: fc.constant(params),
+      startMs: fc.integer({ min: 0, max: 100_000 }),
+      steps: stepsArb(params),
+    });
+  });
+}
+
+/** Absolute controller inputs for a scenario (non-decreasing nowMs). */
+export function inputsOf(s: Scenario): PortalInput[] {
+  let now = s.startMs;
+  return s.steps.map((st) => {
+    now += st.dt;
+    return { gestureActive: st.gestureActive, hands: st.hands, nowMs: now };
+  });
+}
+
+/** Reference: does this update pass the gesture and Quad_Validator conditions (4.1, 8.5)? */
+export function isGoodUpdate(step: Step): boolean {
+  return step.gestureActive && step.kind === 'good';
+}
+
+/** Reference: may a closed portal open on this update (4.1 to 4.3, 4.6)? */
+export function refMayOpen(step: Step, nowMs: number, closeTimeMs: number | null, cooldownMs: number): boolean {
+  return isGoodUpdate(step) && (closeTimeMs === null || nowMs - closeTimeMs >= cooldownMs);
+}
+
+export interface Trace {
+  readonly before: PortalState;
+  readonly closeTimeBefore: number | null;
+  readonly input: PortalInput;
+  readonly step: Step;
+  readonly view: PortalView;
+}
+
+/** Runs a scenario through a fresh controller and records each update. */
+export function runScenario(s: Scenario): Trace[] {
+  const c = new PortalController(s.params);
+  const inputs = inputsOf(s);
+  return inputs.map((input, i) => {
+    const before = c.view.state;
+    const closeTimeBefore = c.closeTimeMs;
+    const view = c.update(input);
+    return { before, closeTimeBefore, input, step: s.steps[i], view };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Property 18
+// ---------------------------------------------------------------------------
+
+describe('PortalController open conditions', () => {
+  // Feature: portal-gesture, Property 18: Portal opens only on a good update after the cooldown
+  it('opens from closed exactly on good updates after the cooldown; otherwise stays closed at scale 0', () => {
+    fc.assert(
+      fc.property(scenarioArb(), (s) => {
+        for (const t of runScenario(s)) {
+          if (t.before !== 'closed') continue;
+          const mayOpen = refMayOpen(t.step, t.input.nowMs, t.closeTimeBefore, s.params.closeCooldownMs);
+          if (mayOpen) {
+            expect(t.view.state).toBe('opening');
+          } else {
+            expect(t.view.state).toBe('closed');
+            expect(t.view.scale).toBe(0);
+          }
+        }
+      }),
+      RUNS,
+    );
+  });
+});
