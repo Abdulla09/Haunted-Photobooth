@@ -8,20 +8,20 @@ precision highp float;
 //     (slightly toward navy), mid 0.8 with dark red halftone dots, lit 1.0;
 //     ~2 px soft steps (fwidth); thin ink rim where the surface turns away
 //     from the viewer (fresnel).
-//   glass (uPart 1): flat white, a soft grey cel shadow on the lower half of
-//     each lens, a small specular glint.
-//   frames (uPart 2): flat black with a hard graphite glint.
+//   glass (uPart 1): flat white #FFFFFF, a soft grey cel shadow on the lower
+//     half of each lens, a small hard-edged glint up and inward over a thin
+//     pale-cyan crescent (no ink).
+//   frames (uPart 2): solid ink.
 // Output is opaque (MSAA-resolved and composited premultiplied).
 // halftone.glsl is inserted after the header.
 
 uniform highp int uPart;  // highp: shared with the vertex shader
-uniform vec3 uColor;       // flat part colour (sRGB)
 uniform vec3 uRed;         // dominant mask red
 uniform vec3 uInk;
 uniform vec3 uNavy;
 uniform vec3 uLightDir;    // normalized, view space
 uniform float uCell;       // halftone period, output px
-uniform float uEyeY;       // lens centre height, canonical cm
+uniform vec2 uLensC;       // lens centre (|x| after the squeeze, y), canonical cm
 uniform sampler2D uTex;
 in vec3 vNView;
 in vec3 vPosView;
@@ -40,7 +40,16 @@ const float STEP_SOFT = 1.0;     // half-width of a step in fwidth units
 const float TEX_MIX = 0.45;      // share of the texture's own fabric shading vs the flat dominant red
 const vec2  WEB = vec2(0.30, 0.50); // redness below WEB.x = line, above WEB.y = fabric
 const vec2  RIM = vec2(0.14, 0.3);  // facing ratio: ink below .x, none above .y
-const vec3  LENS_SHADOW = vec3(0.72, 0.75, 0.82);
+const vec3  LENS_SHADOW = vec3(0.70, 0.73, 0.80); // soft grey, slightly cool
+const float LENS_TILT = 0.35;    // shadow line rises toward the outside, cm per cm
+const float SHADOW_Y = 0.2;      // shadow line this far below the lens centre, cm
+const float SHADOW_SOFT = 0.12;  // half-width of its soft edge, cm
+const vec2  GLINT_OFF = vec2(-0.45, 0.85); // glint centre from the lens centre (inward, up), cm
+const vec2  GLINT_R = vec2(0.50, 0.22);    // glint radii along / across GLINT_AXIS, cm
+const vec2  GLINT_AXIS = vec2(0.866, 0.5); // long axis rises toward the outside, like the lens
+const float GLINT_RIM = 1.15;    // rim ellipse radius, glint radii ...
+const vec2  GLINT_RIM_SHIFT = vec2(0.12, -0.6); // ... offset below the glint: a cool crescent under it
+const vec3  GLINT_RIM_COL = vec3(0.55, 0.76, 0.88); // pale print cyan
 
 float celStep(float d, float t) {
   float aa = max(fwidth(d) * STEP_SOFT, 1e-4);
@@ -53,7 +62,6 @@ void main() {
   if (!gl_FrontFacing) n = -n;
   vec3 toEye = normalize(-vPosView);
   float d = dot(n, uLightDir);
-  vec3 h = normalize(uLightDir + toEye);
   float facing = dot(n, toEye);
   vec3 col;
 
@@ -72,14 +80,25 @@ void main() {
     col = mix(col, uInk, line);
     col = mix(uInk, col, smoothstep(RIM.x, RIM.y, facing));
   } else if (uPart == 1) {
-    // Lower half of each lens in soft shadow (canonical y below the lens centre).
-    float lower = 1.0 - smoothstep(uEyeY - 0.5, uEyeY + 0.1, vPosFace.y);
-    col = mix(uColor, LENS_SHADOW, lower * 0.85);
-    float spec = pow(max(dot(n, h), 0.0), 90.0);
-    col = mix(col, vec3(1.0), smoothstep(0.35, 0.5, spec));
+    // Flat white; the lower half of each lens in a soft grey cel shadow
+    // (canonical y below the lens centre, tilted up toward the outside like the lens).
+    vec2 q = vec2(abs(vPosFace.x), vPosFace.y) - uLensC;
+    float yl = q.y - LENS_TILT * q.x;
+    float lower = 1.0 - smoothstep(-SHADOW_SOFT, SHADOW_SOFT, yl + SHADOW_Y);
+    col = mix(vec3(1.0), LENS_SHADOW, lower);
+    // Glint: a hard-edged white ellipse up and inward over a thin cool
+    // print-cyan crescent below it, so it reads on the white glass.
+    vec2 dq = q - GLINT_OFF;
+    vec2 g = vec2(dot(dq, GLINT_AXIS), dot(dq, vec2(-GLINT_AXIS.y, GLINT_AXIS.x))) / GLINT_R;
+    float r = length(g);
+    float aa = max(fwidth(r), 1e-4);
+    float rr = length((g - GLINT_RIM_SHIFT) / GLINT_RIM);
+    float rim = 1.0 - smoothstep(1.0 - aa, 1.0 + aa, rr);
+    float core = 1.0 - smoothstep(1.0 - aa, 1.0 + aa, r);
+    col = mix(col, GLINT_RIM_COL, rim);
+    col = mix(col, vec3(1.0), core);
   } else {
-    float spec = pow(max(dot(n, h), 0.0), 40.0);
-    col = mix(uColor, vec3(0.32), smoothstep(0.45, 0.55, spec));
+    col = uInk;
   }
 
   outColor = vec4(col, 1.0);

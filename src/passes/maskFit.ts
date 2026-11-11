@@ -45,15 +45,18 @@ export const MASK_FIT = {
   xScale: 1,
   /**
    * The model's lens centroids sit wider apart than human eyes, more so on
-   * the inflated head. The lens parts are moved toward the centre line so
-   * their centroids land at this |x| (canonical cm; the eyes are at 3.15, the
-   * lenses are ~5 cm wide, so the eyes end up well inside them) ...
+   * the inflated head. The whole mask (head, glass and frames alike, so the
+   * lenses stay in their sockets) is squeezed toward the centre line on its
+   * front so the lens centroids land at this |x| (canonical cm; the eyes are
+   * at 3.15, the lenses are ~4 cm wide after the squeeze) ...
    */
   lensEyeX: 3.7,
-  /** ... their outer side narrowed by this factor (the inner side scales by lensEyeX / centroid) ... */
-  lensWidth: 0.85,
-  /** ... and this far toward the viewer so they stay in front of the fabric. */
-  lensLift: 0.9,
+  /**
+   * ... with a squeeze that ramps in (smoothstep) over this canonical z range:
+   * none behind z0 (the sides and back keep the head's width), full in front
+   * of z1 (the lens glass sits at z ~2.7..7.2).
+   */
+  warpZ: [0.5, 3.5] as readonly [number, number],
   /** Inflation centre, canonical cm (inside the head, the hat's head proxy centre). */
   inflateCenter: [0, 1, -6.5] as V3,
   /** Final nudge in canonical space, cm. */
@@ -195,20 +198,39 @@ export function maskFitMatrix(anchors: MaskAnchors, fit = MASK_FIT, out: Float32
   return out;
 }
 
-/**
- * Lens part placement in canonical cm for the vertex shader:
- * [fitted centroid |x|, target |x|, outer width factor, forward lift]. A vertex
- * inside the centroid is scaled by target / centroid (so it never crosses the
- * centre line), one outside moves to target + (|x| - centroid) * width.
- */
-export function lensPlacement(anchors: MaskAnchors, fitMatrix: ArrayLike<number>, fit = MASK_FIT): [number, number, number, number] {
-  const a = anchors.eyeL;
-  const x = Math.abs(fitMatrix[0] * a[0] + fitMatrix[4] * a[1] + fitMatrix[8] * a[2] + fitMatrix[12]);
-  return [x, Math.min(x, fit.lensEyeX), fit.lensWidth, fit.lensLift];
+/** Model point -> canonical cm through a column-major fit matrix. */
+export function fitPoint(m: ArrayLike<number>, p: V3): [number, number, number] {
+  return [0, 1, 2].map((r) => m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r]) as [number, number, number];
 }
 
-/** Where lensPlacement moves a lens point at canonical x. */
-export function placeLensX(x: number, p: readonly [number, number, number, number]): number {
-  const ax = Math.abs(x);
-  return Math.sign(x) * (ax < p[0] ? (ax * p[1]) / p[0] : p[1] + (ax - p[0]) * p[2]);
+/**
+ * Front squeeze for the vertex shader (canonical cm): [k, z0, z1, 0]. Every
+ * mask vertex (all parts) gets x *= s(z), s = mix(1, k, smoothstep(z0, z1, z)),
+ * with k chosen so the fitted lens centroid lands at |x| = lensEyeX (never
+ * widens: k <= 1). Applied to the whole mesh, the lenses keep their sockets.
+ */
+export function eyeWarp(anchors: MaskAnchors, fitMatrix: ArrayLike<number>, fit = MASK_FIT): [number, number, number, number] {
+  const c = fitPoint(fitMatrix, anchors.eyeL);
+  const [z0, z1] = fit.warpZ;
+  const t = smoothstep(z0, z1, c[2]);
+  const ax = Math.abs(c[0]);
+  const target = Math.min(ax, fit.lensEyeX);
+  // Solve mix(1, k, t) * ax = target for k (t = 1 for the real asset).
+  const k = t > 1e-6 ? 1 - (1 - target / ax) / t : 1;
+  return [Math.max(k, 0.05), z0, z1, 0];
+}
+
+function smoothstep(a: number, b: number, x: number): number {
+  const u = Math.min(Math.max((x - a) / (b - a), 0), 1);
+  return u * u * (3 - 2 * u);
+}
+
+/** The squeeze factor s(z) of eyeWarp at canonical z (the shader's formula). */
+export function warpScale(z: number, w: readonly [number, number, number, number]): number {
+  return 1 + (w[0] - 1) * smoothstep(w[1], w[2], z);
+}
+
+/** A canonical point after the eyeWarp squeeze. */
+export function warpPoint(p: V3, w: readonly [number, number, number, number]): [number, number, number] {
+  return [p[0] * warpScale(p[2], w), p[1], p[2]];
 }

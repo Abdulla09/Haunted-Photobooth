@@ -11,14 +11,16 @@ import maskVert from '../shaders/spider_mask.vert.glsl?raw';
 import maskFrag from '../shaders/spider_mask.frag.glsl?raw';
 import compositeFrag from '../shaders/mesh_composite.frag.glsl?raw';
 import { halftoneCellPx } from './comicMath.ts';
-import { FACE_FAR, FACE_FOVY_RAD, FACE_NEAR, mulMat4, normalMat3, perspectiveMat4 } from './faceProjection.ts';
+import { FACE_FAR, FACE_FOVY_RAD, FACE_NEAR, normalMat3, perspectiveMat4 } from './faceProjection.ts';
 import { loadMaskAsset, type MaskAsset, type MaskPart } from './maskAsset.ts';
-import { lensPlacement, maskFitMatrix } from './maskFit.ts';
+import { eyeWarp, fitPoint, maskFitMatrix, warpPoint } from './maskFit.ts';
 import type { FrameState, RenderPass } from './Pass.ts';
 
 /** Key light from the upper left, toward the viewer (view space). */
 export const LIGHT_DIR = normalize3([-0.55, 0.65, 0.5]);
 const MSAA_SAMPLES = 4;
+/** Polygon offset units for the lens parts over the head shell. */
+const LENS_DEPTH_BIAS = 2;
 const PART_ID = { head: 0, glass: 1, frames: 2 } as const;
 
 function normalize3(v: [number, number, number]): [number, number, number] {
@@ -30,8 +32,9 @@ function normalize3(v: [number, number, number]): [number, number, number] {
  * Spider-Man mask: the head model with its own lenses (public/models/spider_mask.*,
  * "Spider-Man" by Kuzzy, CC-BY-4.0), rigid, fitted once onto MediaPipe's
  * canonical face (maskFit.ts): model = face matrix * fit, view = identity,
- * the face projection with the output aspect; the lens parts are moved over
- * the user's eyes (maskFit.lensPlacement). Comic cel shading in the
+ * the face projection with the output aspect; the whole mesh is squeezed on
+ * its front so the lenses (in their sockets) sit over the user's eyes
+ * (maskFit.eyeWarp). Comic cel shading in the
  * model's colours (spider_mask.frag.glsl), one draw per part.
  *
  * The asset loads asynchronously; until it is ready the pass draws nothing.
@@ -52,11 +55,11 @@ export class SpiderMaskPass implements RenderPass {
   private parts: MaskPart[] = [];
   private ready = false;
   private disposed = false;
-  private eyeY = 2.2;
-  private lens: [number, number, number, number] = [0, 0, 1, 0];
+  private lensC: [number, number] = [3.7, 2.2];
+  private warp: [number, number, number, number] = [1, 0, 1, 0];
   private readonly fit = new Float32Array(16);
-  private readonly model = new Float32Array(16);
-  private readonly normalMat = new Float32Array(9);
+  private readonly fitNormal = new Float32Array(9);
+  private readonly faceNormal = new Float32Array(9);
   private readonly proj = new Float32Array(16);
   private msFbo: WebGLFramebuffer | null = null;
   private msColor: WebGLRenderbuffer | null = null;
@@ -129,10 +132,11 @@ export class SpiderMaskPass implements RenderPass {
     this.colorTex = tex;
 
     maskFitMatrix(asset.header.anchors, undefined, this.fit);
-    // Lens centre height in canonical space (the lens shadow splits there).
-    const e = asset.header.anchors.eyeL;
-    this.eyeY = this.fit[1] * e[0] + this.fit[5] * e[1] + this.fit[9] * e[2] + this.fit[13];
-    this.lens = lensPlacement(asset.header.anchors, this.fit);
+    if (!normalMat3(this.fit, this.fitNormal)) throw new Error('spider-mask: singular fit');
+    this.warp = eyeWarp(asset.header.anchors, this.fit);
+    // Lens centre in canonical space after the squeeze (lens shadow and glint are placed from it).
+    const c = warpPoint(fitPoint(this.fit, asset.header.anchors.eyeL), this.warp);
+    this.lensC = [Math.abs(c[0]), c[1]];
     this.ready = true;
   }
 
@@ -181,8 +185,7 @@ export class SpiderMaskPass implements RenderPass {
     if (!this.vao || !this.colorTex) return;
     const face = frame.face.matrix;
     for (let i = 0; i < 16; i++) if (!Number.isFinite(face[i])) return;
-    mulMat4(face, this.fit, this.model);
-    if (!normalMat3(this.model, this.normalMat)) return;
+    if (!normalMat3(face, this.faceNormal)) return;
     const target = this.pickTarget(frame);
     const w = target ? target.w : frame.size.w;
     const h = target ? target.h : frame.size.h;
@@ -208,27 +211,37 @@ export class SpiderMaskPass implements RenderPass {
     p.use();
     gl.uniformMatrix4fv(p.loc('uFace'), false, face);
     gl.uniformMatrix4fv(p.loc('uFit'), false, this.fit);
-    gl.uniformMatrix3fv(p.loc('uNormalMat'), false, this.normalMat);
+    gl.uniformMatrix3fv(p.loc('uFitNormal'), false, this.fitNormal);
+    gl.uniformMatrix3fv(p.loc('uFaceNormal'), false, this.faceNormal);
     gl.uniformMatrix4fv(p.loc('uProj'), false, this.proj);
     p.setFloat('uLightDir', LIGHT_DIR);
     p.setFloat('uCell', halftoneCellPx(h));
     p.setFloat('uRed', SPIDER_VEC3.red);
     p.setFloat('uInk', SPIDER_VEC3.ink);
     p.setFloat('uNavy', SPIDER_VEC3.navy);
-    p.setFloat('uEyeY', this.eyeY);
-    p.setFloat('uLens', this.lens);
+    p.setFloat('uLensC', this.lensC);
+    p.setFloat('uWarp', this.warp);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.colorTex);
     p.setInt('uTex', 0);
     gl.bindVertexArray(this.vao);
     for (const part of this.parts) {
       const id = PART_ID[part.name] ?? 0;
-      if (id === 0) gl.enable(gl.CULL_FACE);
-      else gl.disable(gl.CULL_FACE);
+      // Head culled; the double-sided lens parts unculled and pulled slightly
+      // toward the viewer so they win over the socket rim without z-fighting.
+      if (id === 0) {
+        gl.enable(gl.CULL_FACE);
+        gl.disable(gl.POLYGON_OFFSET_FILL);
+      } else {
+        gl.disable(gl.CULL_FACE);
+        gl.enable(gl.POLYGON_OFFSET_FILL);
+        gl.polygonOffset(-1, -LENS_DEPTH_BIAS);
+      }
       p.setInt('uPart', id);
-      p.setFloat('uColor', part.color);
       gl.drawElements(gl.TRIANGLES, part.indexCount, gl.UNSIGNED_SHORT, part.firstIndex * 2);
     }
+    gl.disable(gl.POLYGON_OFFSET_FILL);
+    gl.polygonOffset(0, 0);
     gl.bindVertexArray(null);
     gl.bindTexture(gl.TEXTURE_2D, null);
     gl.disable(gl.DEPTH_TEST);

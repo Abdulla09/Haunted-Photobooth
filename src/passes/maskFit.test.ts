@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
-import { applySimilarity, CANONICAL_ANCHORS, fitMaskAnchors, fitSimilarity, lensPlacement, MASK_FIT, placeLensX, maskFitMatrix, type MaskAnchors, type V3 } from './maskFit.ts';
+import { applySimilarity, CANONICAL_ANCHORS, fitMaskAnchors, fitPoint, fitSimilarity, eyeWarp, MASK_FIT, warpPoint, warpScale, maskFitMatrix, type MaskAnchors, type V3 } from './maskFit.ts';
 import { mulMat4, normalMat3 } from './faceProjection.ts';
 import { parseMaskAsset, type MaskAssetHeader } from './maskAsset.ts';
 
@@ -66,33 +66,55 @@ describe('mask fit on the real asset', () => {
     }
   });
 
-  it('puts the model lenses over the canonical eyes (full matrix)', () => {
+  const W = eyeWarp(header.anchors, M);
+
+  it('puts the model lenses over the canonical eyes (full matrix + squeeze)', () => {
+    expect(W[0]).toBeGreaterThan(0.6);
+    expect(W[0]).toBeLessThanOrEqual(1);
     for (const key of ['eyeL', 'eyeR'] as const) {
-      const a = header.anchors[key];
-      const x0 = M[0] * a[0] + M[4] * a[1] + M[8] * a[2] + M[12];
-      const x = placeLensX(x0, lensPlacement(header.anchors, M));
-      const y = M[1] * a[0] + M[5] * a[1] + M[9] * a[2] + M[13];
+      const [x, y] = warpPoint(fitPoint(M, header.anchors[key]), W);
+      expect(Math.abs(x)).toBeCloseTo(MASK_FIT.lensEyeX, 3);
       expect(Math.abs(x - CANONICAL_ANCHORS[key][0])).toBeLessThan(0.9);
       expect(Math.abs(y - CANONICAL_ANCHORS[key][1])).toBeLessThan(0.9);
     }
   });
 
-  it('keeps the placed lens frames on their own side, clear of the centre line', () => {
+  it('keeps the squeezed lens frames on their own side, clear of the centre line, and the back of the head unsqueezed', () => {
     const h = header as unknown as MaskAssetHeader;
     const raw = readFileSync(new URL('../../public/models/spider_mask.bin', import.meta.url));
     const a = parseMaskAsset(h, raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer);
-    const place = lensPlacement(header.anchors, M);
     let minX = Infinity;
     for (const part of h.parts.filter((p) => !p.textured)) {
       for (let i = part.firstIndex; i < part.firstIndex + part.indexCount; i++) {
         const v = a.indices[i] * 3;
-        const x = M[0] * a.positions[v] + M[4] * a.positions[v + 1] + M[8] * a.positions[v + 2] + M[12];
-        const px = placeLensX(x, place);
-        expect(Math.sign(px)).toBe(Math.sign(x));
+        const q = fitPoint(M, [a.positions[v], a.positions[v + 1], a.positions[v + 2]]);
+        const px = warpPoint(q, W)[0];
+        expect(Math.sign(px)).toBe(Math.sign(q[0]));
         minX = Math.min(minX, Math.abs(px));
       }
     }
     expect(minX).toBeGreaterThan(0.5);
+    expect(warpScale(MASK_FIT.warpZ[0] - 1, W)).toBe(1);
+  });
+
+  it('the squeeze is continuous, monotone in z and keeps x order (no folds) (property)', () => {
+    const z = fc.double({ min: -20, max: 12, noNaN: true });
+    const x = fc.double({ min: -12, max: 12, noNaN: true });
+    fc.assert(
+      fc.property(x, x, z, z, (x1, x2, z1, z2) => {
+        const s1 = warpScale(z1, W), s2 = warpScale(z2, W);
+        expect(s1).toBeGreaterThanOrEqual(W[0] - 1e-12);
+        expect(s1).toBeLessThanOrEqual(1);
+        // Farther forward never squeezes less.
+        if (z1 <= z2) expect(s2).toBeLessThanOrEqual(s1 + 1e-12);
+        // Lipschitz: |ds/dz| <= 1.5 (1 - k) / (z1 - z0), the smoothstep's peak slope.
+        expect(Math.abs(s1 - s2)).toBeLessThanOrEqual((1.5 * (1 - W[0]) * Math.abs(z1 - z2)) / (W[2] - W[1]) + 1e-9);
+        // Same z: x order kept.
+        const a = warpPoint([x1, 0, z1], W)[0], b = warpPoint([x2, 0, z1], W)[0];
+        if (x1 < x2) expect(a).toBeLessThanOrEqual(b);
+      }),
+      { numRuns: 300 },
+    );
   });
 
   it('normalMat3 inverts the squeeze: transformed normals stay perpendicular to transformed tangents', () => {
