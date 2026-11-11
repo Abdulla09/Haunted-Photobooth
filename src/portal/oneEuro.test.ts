@@ -84,3 +84,51 @@ describe('Property 12: Constant input is a fixed point', () => {
     );
   });
 });
+
+describe('Property 13: Smoother never overshoots', () => {
+  // Feature: portal-gesture, Property 13: Smoother never overshoots
+  it('keeps every output coordinate within the range of its inputs since the last reset', () => {
+    const stepArb = fc.record({
+      quad: finiteQuadArb,
+      dtMs: fc.double({ min: 1, max: 500, noNaN: true }),
+      resetBefore: fc.boolean(),
+    });
+    const seqArb = fc.record({
+      startMs: nowMsArb,
+      steps: fc.array(stepArb, { minLength: 1, maxLength: 30 }),
+    });
+    fc.assert(
+      fc.property(seqArb, (seq) => {
+        const smoother = new CornerSmoother(PARAMS);
+        // lo/hi per corner and coordinate: index 2i is x, 2i + 1 is y.
+        let lo: number[] = [];
+        let hi: number[] = [];
+        let t = seq.startMs;
+        for (const step of seq.steps) {
+          // Occasional resets (roughly a tenth of steps) restart the input range.
+          if (step.resetBefore && step.dtMs < 50) {
+            smoother.reset();
+            lo = [];
+            hi = [];
+          }
+          t += step.dtMs;
+          for (let i = 0; i < 4; i++) {
+            const c = step.quad[i];
+            lo[2 * i] = Math.min(lo[2 * i] ?? Infinity, c.x);
+            hi[2 * i] = Math.max(hi[2 * i] ?? -Infinity, c.x);
+            lo[2 * i + 1] = Math.min(lo[2 * i + 1] ?? Infinity, c.y);
+            hi[2 * i + 1] = Math.max(hi[2 * i + 1] ?? -Infinity, c.y);
+          }
+          const out = smoother.update(step.quad, t);
+          for (let i = 0; i < 4; i++) {
+            expect(out[i].x).toBeGreaterThanOrEqual(lo[2 * i]);
+            expect(out[i].x).toBeLessThanOrEqual(hi[2 * i]);
+            expect(out[i].y).toBeGreaterThanOrEqual(lo[2 * i + 1]);
+            expect(out[i].y).toBeLessThanOrEqual(hi[2 * i + 1]);
+          }
+        }
+      }),
+      { numRuns: 200 },
+    );
+  });
+});
