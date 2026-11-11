@@ -1,9 +1,9 @@
 Third-party assets
 
-public/models/noir_mask.bin, public/models/noir_mask.json, public/models/noir_mask_web.png
-(head mesh and web lines, converted by scripts/build-mask-asset.mjs; license: public/models/noir_mask.LICENSE.txt):
+public/models/spider_mask.bin, public/models/spider_mask.json, public/models/spider_mask_color.png
+(head, lens glass and lens frame meshes and the head colour texture, converted by scripts/build-mask-asset.mjs; license: public/models/spider_mask.LICENSE.txt):
 This work is based on "Spider-Man" (https://sketchfab.com/3d-models/spider-man-5e47c63e3dd4436f86e838cfaa334447) by Kuzzy (https://sketchfab.com/Kuzzy26) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
-Changes: eye meshes removed, geometry rescaled to cm, texture reduced to a black-and-white web-line mask.
+Changes: geometry merged and rescaled to cm, baseColor texture downscaled to 1024x1024 with a 256-colour palette.
 
 src/passes/maskFit.ts (CANONICAL_ANCHORS): landmark coordinates from the MediaPipe canonical face model,
 Copyright 2020 The MediaPipe Authors, licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0).

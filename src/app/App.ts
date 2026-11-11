@@ -9,11 +9,9 @@ import type { FaceResult } from '../inference/FaceTracker'
 import { headPoseFromLandmarks, INVALID_HEAD, smoothHead, type HeadPose } from '../inference/faceMath'
 import type { HandResult } from '../inference/HandTracker'
 import { InferenceScheduler } from '../inference/InferenceScheduler'
-import type { PoseResult } from '../inference/PoseTracker'
-import { bodyFromPoseLandmarks, createBodyState, FaceSmoother, smoothBody } from '../inference/poseMath'
+import { FaceSmoother } from '../inference/poseMath'
 import type { MaskResult } from '../inference/Segmenter'
 import { ModeController } from '../mode/ModeController'
-import { createHandsState, mirrorHandPoints } from '../passes/gloveMath'
 import type { FrameState } from '../passes/Pass'
 import { Pipeline } from '../passes/Pipeline'
 import { twosIndex } from '../passes/twos'
@@ -37,9 +35,6 @@ const HAND_STALE_MS = 500
 /** A face sample older than this is ignored; the last pose is held this long after the face is lost. */
 const FACE_STALE_MS = 400
 const FACE_HOLD_MS = 400
-/** Same staleness / hold rules for the body pose. */
-const POSE_STALE_MS = 400
-const POSE_HOLD_MS = 400
 
 function byId(id: string): HTMLElement {
   const el = document.getElementById(id)
@@ -61,7 +56,6 @@ export class App {
   private readonly handSlot = new LatestSlot<HandResult>()
   private readonly maskSlot = new LatestSlot<MaskResult>()
   private readonly faceSlot = new LatestSlot<FaceResult>()
-  private readonly poseSlot = new LatestSlot<PoseResult>()
   private readonly camera = new CameraService()
   private readonly pipeline = new Pipeline()
 
@@ -90,14 +84,8 @@ export class App {
   private lastHeadSeenMs = -Infinity
   private readonly faceSmoother = new FaceSmoother()
   private lastFaceSeenMs = -Infinity
-  private readonly body = createBodyState()
-  private readonly bodyTarget = createBodyState()
-  private lastPoseVersion = 0
-  private lastBodySeenMs = -Infinity
-  /** Fresh hand landmarks for the glove material (up to two hands). */
-  private readonly hands = createHandsState()
   private lastFrameMs = 0
-  /** Monster_Mode noir background (off = plain room); persisted in localStorage. */
+  /** Monster_Mode comic background (off = plain room); persisted in localStorage. */
   private backgroundEffect = loadBackgroundEffect(browserStorage())
   private bgToggle: BackgroundToggle | null = null
 
@@ -161,7 +149,6 @@ export class App {
         handSlot: this.handSlot,
         maskSlot: this.maskSlot,
         faceSlot: this.faceSlot,
-        poseSlot: this.poseSlot,
       })
       // Never awaited by the render loop.
       void this.inference.start()
@@ -249,10 +236,6 @@ export class App {
         ? hand.value.landmarks
         : null
     this.gestureClass = lm ? classify(lm) : 'other'
-    // Gloves: every tracked hand (gestures use only `lm`, the primary hand).
-    let gloves = 0
-    if (lm) for (const h of hand.value?.hands ?? []) if (mirrorHandPoints(h, this.hands, gloves)) gloves++
-    this.hands.count = gloves
     const event = this.gestures.update(lm, nowMs, this.mode.state)
     if (event && !this.mode.dispatch(event, nowMs)) this.gestures.rearm()
 
@@ -268,7 +251,6 @@ export class App {
     const dt = this.lastFrameMs ? Math.min(250, nowMs - this.lastFrameMs) : 0
     this.lastFrameMs = nowMs
     this.updateFace(nowMs, dt, video.videoWidth / video.videoHeight)
-    this.updateBody(nowMs, dt)
 
     const tick = this.clock.update(nowMs)
     uploadVideoFrame(gl, this.videoTex, video)
@@ -295,8 +277,6 @@ export class App {
       personCenter: this.center,
       head: this.head,
       face: this.faceSmoother.state,
-      body: this.body,
-      hands: this.hands,
       hasSegmenter: (this.inference?.hasSegmenter ?? false) && this.hasMask,
       transition,
       targets,
@@ -316,10 +296,8 @@ export class App {
       handMs: this.inference?.stats.handMs ?? 0,
       segMs: this.inference?.stats.segMs ?? 0,
       faceMs: this.inference?.stats.faceMs ?? 0,
-      poseMs: this.inference?.stats.poseMs ?? 0,
       head: this.head,
       face: this.faceSmoother.state,
-      body: this.body,
     })
   }
 
@@ -346,22 +324,6 @@ export class App {
       this.lastFaceSeenMs = nowMs
     } else if (this.faceSmoother.state.valid && nowMs - this.lastFaceSeenMs > FACE_HOLD_MS) {
       this.faceSmoother.invalidate()
-    }
-  }
-
-  /** Smooths the body joints toward the latest fresh pose sample; holds them briefly when lost. */
-  private updateBody(nowMs: number, dt: number): void {
-    const pose = this.poseSlot.read()
-    if (pose.value && pose.version !== this.lastPoseVersion) {
-      this.lastPoseVersion = pose.version
-      if (!bodyFromPoseLandmarks(pose.value.landmarks, this.bodyTarget)) this.bodyTarget.valid = false
-    }
-    const fresh = pose.value !== undefined && nowMs - pose.value.timestampMs < POSE_STALE_MS
-    if (fresh && this.bodyTarget.valid) {
-      smoothBody(this.body, this.bodyTarget, dt)
-      this.lastBodySeenMs = nowMs
-    } else if (this.body.valid && nowMs - this.lastBodySeenMs > POSE_HOLD_MS) {
-      this.body.valid = false
     }
   }
 

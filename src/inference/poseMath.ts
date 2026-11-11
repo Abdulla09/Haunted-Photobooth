@@ -3,7 +3,7 @@ import type { Landmark } from './HandTracker';
 
 /*
  * Pure helpers for the richer face data (landmarks, transformation matrix,
- * blendshapes) and the body pose. Everything here works in the app's mirrored
+ * blendshapes). Everything here works in the app's mirrored
  * screen convention: normalized x mirrored (1 - x), y down.
  *
  * Matrix convention
@@ -59,52 +59,7 @@ export interface FaceState {
   blend: FaceBlend;
 }
 
-export const BODY_JOINTS = [
-  'shoulderL',
-  'shoulderR',
-  'elbowL',
-  'elbowR',
-  'wristL',
-  'wristR',
-  'hipL',
-  'hipR',
-  'nose',
-] as const;
-export type JointName = (typeof BODY_JOINTS)[number];
-
-export interface Joint {
-  /** Normalized, mirrored (1 - x). */
-  x: number;
-  /** Normalized, y down. */
-  y: number;
-  /** MediaPipe relative depth (smaller = closer; roughly image-width units like x); 0 when not given. */
-  z: number;
-  /** MediaPipe visibility 0..1. */
-  vis: number;
-}
-
-/** L / R = screen-left / screen-right after mirroring. */
-export type BodyState = { valid: boolean } & Record<JointName, Joint>;
-
-/**
- * MediaPipe pose indices, anatomical (11 = the subject's left shoulder). For a
- * person facing the camera, the subject's left appears on the screen-left of
- * the mirrored view, so anatomical left maps to screen-left.
- */
-export const POSE_INDEX: Readonly<Record<JointName, number>> = {
-  shoulderL: 11,
-  shoulderR: 12,
-  elbowL: 13,
-  elbowR: 14,
-  wristL: 15,
-  wristR: 16,
-  hipL: 23,
-  hipR: 24,
-  nose: 0,
-};
-
 export const FACE_SMOOTHING_MS = { landmarks: 45, blend: 40, translation: 60, rotation: 70 } as const;
-export const BODY_SMOOTHING_MS = 70;
 
 export type Quat = Float32Array | Float64Array | number[];
 
@@ -127,12 +82,6 @@ export function createFaceState(): FaceState {
     matrix: identityMat4(),
     blend: createBlend(),
   };
-}
-
-export function createBodyState(): BodyState {
-  const b = { valid: false } as BodyState;
-  for (const j of BODY_JOINTS) b[j] = { x: 0.5, y: 0.5, z: 0, vis: 0 };
-  return b;
 }
 
 /** out = S * m * S with S = diag(-1, 1, 1, 1). Column-major; `out` may alias `m`. Applying it twice is the identity. */
@@ -349,38 +298,3 @@ export class FaceSmoother {
   }
 }
 
-/**
- * Maps unmirrored MediaPipe pose landmarks (33) into `out` in the mirrored
- * convention. Returns false (out untouched) for missing input.
- */
-export function bodyFromPoseLandmarks(
-  lm: ArrayLike<{ x: number; y: number; z?: number; visibility?: number }> | null | undefined,
-  out: BodyState,
-): boolean {
-  if (!lm || lm.length < 25) return false;
-  for (const j of BODY_JOINTS) {
-    const p = lm[POSE_INDEX[j]];
-    const o = out[j];
-    o.x = 1 - p.x;
-    o.y = p.y;
-    o.z = Number.isFinite(p.z) ? (p.z as number) : 0;
-    o.vis = Number.isFinite(p.visibility) ? Math.min(1, Math.max(0, p.visibility as number)) : 0;
-  }
-  out.valid = true;
-  return true;
-}
-
-/** Smooths `state` toward a valid `target` (~70 ms per axis); an invalid state snaps. */
-export function smoothBody(state: BodyState, target: BodyState, dtMs: number): void {
-  if (!target.valid) return;
-  const a = state.valid ? expAlpha(dtMs, BODY_SMOOTHING_MS) : 1;
-  for (const j of BODY_JOINTS) {
-    const s = state[j];
-    const t = target[j];
-    s.x += a * (t.x - s.x);
-    s.y += a * (t.y - s.y);
-    s.z += a * (t.z - s.z);
-    s.vis += a * (t.vis - s.vis);
-  }
-  state.valid = true;
-}

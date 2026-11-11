@@ -2,7 +2,6 @@ import { CONFIG } from '../app/config';
 import type { LatestSlot } from '../app/LatestSlot';
 import { FaceTracker, type FaceResult } from './FaceTracker';
 import { HandTracker, type HandResult } from './HandTracker';
-import { PoseTracker, type PoseResult } from './PoseTracker';
 import { Segmenter, type MaskResult } from './Segmenter';
 import { pickSlot, type SlotCandidate, type SlotModel } from './slotPick';
 
@@ -18,18 +17,16 @@ const MAX_CONSECUTIVE_FAILURES = 3;
 const EMA_ALPHA = 0.2;
 const STALL_FALLBACK_MS = 250;
 
-export type InferenceModel = 'hands' | 'segmenter' | 'face' | 'pose';
+export type InferenceModel = 'hands' | 'segmenter' | 'face';
 
 export interface InferenceStats {
   lastTickMs: number;
   handMs: number;
   segMs: number;
   faceMs: number;
-  poseMs: number;
   handHz: number;
   maskHz: number;
   faceHz: number;
-  poseHz: number;
 }
 
 export interface InferenceSchedulerOptions {
@@ -37,7 +34,6 @@ export interface InferenceSchedulerOptions {
   handSlot: LatestSlot<HandResult>;
   maskSlot: LatestSlot<MaskResult>;
   faceSlot: LatestSlot<FaceResult>;
-  poseSlot: LatestSlot<PoseResult>;
   /** Called when a model fails to load or is disabled after repeated failures. */
   onModelUnavailable?: (model: InferenceModel) => void;
 }
@@ -50,10 +46,10 @@ type VideoWithRvfc = HTMLVideoElement & {
 /**
  * Decoupled inference loop. Time-slices the synchronous MediaPipe calls: hand
  * tracking every tick, then, in its own slice, at most ONE of segmentation,
- * face landmarks or pose (so a tick never runs more than two heavy models).
+ * face landmarks (so a tick never runs more than two heavy models).
  * The slot goes to the model most overdue against its target interval
- * (mask 100 ms, face 100 ms, pose 110 ms; see slotPick). At ~30 ticks/s that
- * is a mask / face / pose rotation at ~10 / 10 / 9 Hz. The tick period grows
+ * (mask 100 ms, face 100 ms; see slotPick). At ~30 ticks/s that is a mask /
+ * face rotation at ~10 / 10 Hz. The tick period grows
  * with the measured cost (EMA), and all rates degrade together under load.
  * The render loop never calls or awaits it.
  */
@@ -61,33 +57,27 @@ export class InferenceScheduler {
   hasHands = false;
   hasSegmenter = false;
   hasFace = false;
-  hasPose = false;
   readonly stats: InferenceStats = {
     lastTickMs: 0,
     handMs: 0,
     segMs: 0,
     faceMs: 0,
-    poseMs: 0,
     handHz: 0,
     maskHz: 0,
     faceHz: 0,
-    poseHz: 0,
   };
 
   private readonly video: VideoWithRvfc;
   private readonly handSlot: LatestSlot<HandResult>;
   private readonly maskSlot: LatestSlot<MaskResult>;
   private readonly faceSlot: LatestSlot<FaceResult>;
-  private readonly poseSlot: LatestSlot<PoseResult>;
   private readonly onModelUnavailable?: (model: InferenceModel) => void;
 
   private readonly hands = new HandTracker();
   private readonly segmenter = new Segmenter();
   private readonly face = new FaceTracker();
-  private readonly pose = new PoseTracker();
   private readonly handCanvas = document.createElement('canvas');
   private readonly segCanvas = document.createElement('canvas');
-  /** Shared by face and pose; they never run in the same tick. */
   private readonly faceCanvas = document.createElement('canvas');
   private readonly handCtx: CanvasRenderingContext2D;
   private readonly segCtx: CanvasRenderingContext2D;
@@ -100,21 +90,17 @@ export class InferenceScheduler {
   private handFailures = 0;
   private segFailures = 0;
   private faceFailures = 0;
-  private poseFailures = 0;
   private lastMaskAt = 0;
   private lastHandAt = 0;
   private lastFaceAt = 0;
-  private lastPoseAt = 0;
   private lastTickStart = 0;
   private tickPeriodEma = BASE_TICK_MS;
   private handCostEma = 0;
   private segCostEma = 0;
   private faceCostEma = 0;
-  private poseCostEma = 0;
   private readonly candidates: SlotCandidate[] = [
     { model: 'mask', available: false, lastRunMs: 0 },
     { model: 'face', available: false, lastRunMs: 0 },
-    { model: 'pose', available: false, lastRunMs: 0 },
   ];
 
   constructor(opts: InferenceSchedulerOptions) {
@@ -122,7 +108,6 @@ export class InferenceScheduler {
     this.handSlot = opts.handSlot;
     this.maskSlot = opts.maskSlot;
     this.faceSlot = opts.faceSlot;
-    this.poseSlot = opts.poseSlot;
     this.onModelUnavailable = opts.onModelUnavailable;
     this.segCanvas.width = CONFIG.MASK_SIZE;
     this.segCanvas.height = CONFIG.MASK_SIZE;
@@ -143,7 +128,7 @@ export class InferenceScheduler {
   async start(): Promise<void> {
     if (this.running) return;
     this.running = true;
-    await Promise.all([this.loadHands(), this.loadSegmenter(), this.loadFace(), this.loadPose()]);
+    await Promise.all([this.loadHands(), this.loadSegmenter(), this.loadFace()]);
     if (!this.running) return;
     if (!this.anyModel()) return;
     this.schedule(0);
@@ -155,15 +140,13 @@ export class InferenceScheduler {
     this.hands.dispose();
     this.segmenter.dispose();
     this.face.dispose();
-    this.pose.dispose();
     this.hasHands = false;
     this.hasSegmenter = false;
     this.hasFace = false;
-    this.hasPose = false;
   }
 
   private anyModel(): boolean {
-    return this.hasHands || this.hasSegmenter || this.hasFace || this.hasPose;
+    return this.hasHands || this.hasSegmenter || this.hasFace;
   }
 
   private async loadHands(): Promise<void> {
@@ -199,16 +182,6 @@ export class InferenceScheduler {
     }
   }
 
-  private async loadPose(): Promise<void> {
-    try {
-      await this.pose.load();
-      this.hasPose = true;
-    } catch (err) {
-      console.warn('Pose tracker failed to load', err);
-      this.hasPose = false;
-      this.onModelUnavailable?.('pose');
-    }
-  }
 
   private clearPending(): void {
     if (this.timer !== undefined) clearTimeout(this.timer);
@@ -223,7 +196,6 @@ export class InferenceScheduler {
     let slotMax = 0;
     if (this.hasSegmenter) slotMax = Math.max(slotMax, this.segCostEma);
     if (this.hasFace) slotMax = Math.max(slotMax, this.faceCostEma);
-    if (this.hasPose) slotMax = Math.max(slotMax, this.poseCostEma);
     const cost = this.handCostEma + slotMax;
     return Math.min(MAX_TICK_MS, Math.max(BASE_TICK_MS, cost * 1.5));
   }
@@ -253,13 +225,11 @@ export class InferenceScheduler {
   }
 
   private pickSlotModel(now: number): SlotModel | null {
-    const [m, f, p] = this.candidates;
+    const [m, f] = this.candidates;
     m.available = this.hasSegmenter;
     m.lastRunMs = this.lastMaskAt;
     f.available = this.hasFace;
     f.lastRunMs = this.lastFaceAt;
-    p.available = this.hasPose;
-    p.lastRunMs = this.lastPoseAt;
     return pickSlot(this.candidates, now, this.tickPeriodEma);
   }
 
@@ -281,8 +251,7 @@ export class InferenceScheduler {
         if (!this.running) return;
         const now = performance.now();
         if (slot === 'mask') this.runSegmenter(now);
-        else if (slot === 'face') this.runFace(now);
-        else this.runPose(now);
+        else this.runFace(now);
       }
     }
 
@@ -339,7 +308,7 @@ export class InferenceScheduler {
     this.lastMaskAt = now;
   }
 
-  /** Draws the unmirrored video into the shared 320 px face/pose input canvas. */
+  /** Draws the unmirrored video into the 320 px face input canvas. */
   private drawFaceInput(): void {
     const v = this.video;
     const h = Math.max(1, Math.round((FACE_INPUT_WIDTH * v.videoHeight) / v.videoWidth));
@@ -370,25 +339,4 @@ export class InferenceScheduler {
     this.lastFaceAt = now;
   }
 
-  private runPose(now: number): void {
-    const t = performance.now();
-    try {
-      this.drawFaceInput();
-      const res = this.pose.detect(this.faceCanvas, now);
-      this.poseSlot.publish(res);
-      this.poseFailures = 0;
-    } catch (err) {
-      if (++this.poseFailures >= MAX_CONSECUTIVE_FAILURES) {
-        console.warn('Pose tracker disabled after repeated failures', err);
-        this.hasPose = false;
-        this.pose.dispose();
-        this.onModelUnavailable?.('pose');
-      }
-    }
-    const cost = performance.now() - t;
-    this.poseCostEma = this.poseCostEma ? this.poseCostEma + EMA_ALPHA * (cost - this.poseCostEma) : cost;
-    this.stats.poseMs = this.poseCostEma;
-    if (this.lastPoseAt) this.stats.poseHz = 1000 / Math.max(1, now - this.lastPoseAt);
-    this.lastPoseAt = now;
-  }
 }

@@ -1,0 +1,97 @@
+{
+ "version": 2,
+ "units": "cm",
+ "note": "\"Spider-Man\" by Kuzzy (CC-BY-4.0): head + lens glass + lens frames, +Y up, see spider_mask.LICENSE.txt",
+ "vertexCount": 19376,
+ "indexCount": 93612,
+ "indexType": "uint16",
+ "uvType": "unorm16",
+ "layout": {
+  "positions": {
+   "byteOffset": 0,
+   "byteLength": 232512
+  },
+  "normals": {
+   "byteOffset": 232512,
+   "byteLength": 232512
+  },
+  "uvs": {
+   "byteOffset": 465024,
+   "byteLength": 77504
+  },
+  "indices": {
+   "byteOffset": 542528,
+   "byteLength": 187224
+  }
+ },
+ "parts": [
+  {
+   "name": "head",
+   "firstIndex": 0,
+   "indexCount": 65016,
+   "textured": true,
+   "color": [
+    1,
+    1,
+    1
+   ]
+  },
+  {
+   "name": "glass",
+   "firstIndex": 65016,
+   "indexCount": 4416,
+   "textured": false,
+   "color": [
+    0.942,
+    0.942,
+    0.942
+   ]
+  },
+  {
+   "name": "frames",
+   "firstIndex": 69432,
+   "indexCount": 24180,
+   "textured": false,
+   "color": [
+    0.044,
+    0.044,
+    0.044
+   ]
+  }
+ ],
+ "dominantRed": "#BE121D",
+ "bounds": {
+  "min": [
+   -11.228,
+   149.609,
+   -32.718
+  ],
+  "max": [
+   11.226,
+   186.566,
+   -4.012
+  ]
+ },
+ "anchors": {
+  "eyeL": [
+   5.327,
+   170.371,
+   -7.581
+  ],
+  "eyeR": [
+   -5.328,
+   170.375,
+   -7.581
+  ],
+  "noseTip": [
+   -0.001,
+   166.513,
+   -4.012
+  ],
+  "chin": [
+   -0.001,
+   156.48,
+   -6.899
+  ]
+ }
+}

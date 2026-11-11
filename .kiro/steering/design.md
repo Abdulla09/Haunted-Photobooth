@@ -1,10 +1,13 @@
-# Visual identity (Monster_Mode): Spider-Noir, Into the Spider-Verse
-- Pure black and white, no hue. Low key: most of the frame is near black.
-- Palette: black #050505, ink #111111, coal #1E1E1E, graphite #3A3A3A, steel #6E6E6E, silver #A8A8A8, paper #E6E6E6, white #FFFFFF
-- One hard key light from the upper left with crisp shadow terminators, a thin cool rim light from behind, no fill.
-- Halftone: a fine 45-degree dot screen visible in the lit midtones (dark dots on light areas), coarser on large lit surfaces. Shadows go to solid black.
-- The person becomes Spider-Noir: black fabric mask over the whole head with two white angled almond goggle lenses with dark rims, a felt fedora, a black trench coat with a tall popped collar framing the head, black leather gloves.
-- Background: the real room, defocused and crushed to near black; light sources become soft glowing shapes; thin haze in the light; film grain; faint vertical scratches.
-- Animated on twos (12 fps) like the film. Comic-book feel, crisp, never mushy.
-- No text anywhere in the scene. UI uses icons only, minimal, black and white.
+# Visual identity (Monster_Mode): Spider-Man, Into the Spider-Verse comic look
+- The person becomes Spider-Man: the user's head is the Spider-Man mask model (public/models/spider_mask.*) in its own colours, fitted to the tracked face and following it. Nothing else is added: no hat, no goggles, no collar, no gloves.
+- Mask colours: red fabric #BE121D (the dominant red of the model's baseColor texture), black web lines, white lenses with thick black frames (the model's own lens meshes), the lenses over the user's eyes.
+- Comic-book Spider-Verse style, in colour: bold cel shading in 2-3 flat tones, fine 45-degree halftone dots in the midtones (darker dots of the same hue), thin black ink outlines, a slight print misregistration (subtle red / cyan fringes on edges). Crisp, never mushy.
+- Palette: mask red #BE121D, ink #0A0A10, navy #0B1530, blue #34507F, paper #EFE9DA, white #FFFFFF, print cyan #22B8D8.
+- One key light from the upper left, no fill. Mask: shadow ~0.45, mid ~0.8, lit 1.0 of the albedo; lenses flat white with a soft grey cel shadow on the lower half and a small specular glint.
+- Body: the user's real image below the head, comic-styled in colour (posterized 3-4 tones, halftone in the midtones, thin ink edges), slightly desaturated toward navy shadows so the red head pops.
+- Background: the real room kept recognisable, lightly defocused, darker and bluer: deep navy shadows, muted highlights, halftone in the midtones. With the background effect off the room is the plain camera image under the shared colour grade.
+- Shared grade: soft vignette, light grain, the subtle print misregistration. No scratches or dust.
+- Animated on twos (12 fps) like the film.
+- No text anywhere in the scene. UI uses icons only, minimal.
 - Normal_Mode shows the plain mirrored camera feed.
+- All processing is client-side; camera data never leaves the browser.

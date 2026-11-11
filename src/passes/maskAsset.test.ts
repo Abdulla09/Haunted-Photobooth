@@ -4,11 +4,11 @@ import { describe, expect, it } from 'vitest';
 import { parseMaskAsset, type MaskAssetHeader } from './maskAsset.ts';
 
 const DIR = new URL('../../public/models/', import.meta.url);
-const header = JSON.parse(readFileSync(new URL('noir_mask.json', DIR), 'utf8')) as MaskAssetHeader & { bounds: { min: number[]; max: number[] } };
-const raw = readFileSync(new URL('noir_mask.bin', DIR));
+const header = JSON.parse(readFileSync(new URL('spider_mask.json', DIR), 'utf8')) as MaskAssetHeader & { bounds: { min: number[]; max: number[] } };
+const raw = readFileSync(new URL('spider_mask.bin', DIR));
 const bin = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer;
 
-describe('noir mask asset', () => {
+describe('spider mask asset', () => {
   it('parses: counts, valid index range, unit normals, cm-sized head', () => {
     const a = parseMaskAsset(header, bin);
     expect(a.positions.length).toBe(header.vertexCount * 3);
@@ -44,7 +44,22 @@ describe('noir mask asset', () => {
     expect(vol / 6).toBeGreaterThan(1000); // cm^3
   });
 
+  it('has the textured head, white glass and black frames covering every index once', () => {
+    const parts = header.parts;
+    expect(parts.map((p) => p.name)).toEqual(['head', 'glass', 'frames']);
+    let next = 0;
+    for (const p of parts) {
+      expect(p.firstIndex).toBe(next);
+      next += p.indexCount;
+    }
+    expect(next).toBe(header.indexCount);
+    expect(parts[0].textured).toBe(true);
+    expect(Math.min(...parts[1].color)).toBeGreaterThan(0.85);
+    expect(Math.max(...parts[2].color)).toBeLessThan(0.1);
+  });
+
   it('rejects mismatched layouts and out-of-range indices', () => {
+    expect(() => parseMaskAsset({ ...header, parts: [{ ...header.parts[0], indexCount: header.indexCount + 3 }] }, bin)).toThrow();
     expect(() => parseMaskAsset({ ...header, vertexCount: header.vertexCount + 1 }, bin)).toThrow();
     const bad = bin.slice(0);
     new Uint16Array(bad, header.layout.indices.byteOffset, 1)[0] = 65535;

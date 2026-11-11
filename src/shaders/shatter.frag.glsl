@@ -15,8 +15,8 @@ uniform float uSpin[WEDGES];
 uniform float uOrder[WEDGES];  // wedge indices, topmost first
 uniform float uCrack;          // 0..1
 uniform float uSeparate;       // 0..1
-uniform vec3 uLight;           // palette light #FFFFFF: crack glow and edge line
-uniform vec3 uBone;            // palette bone #ECECEA: crack core
+uniform vec3 uGlow;            // mask red: crack glow
+uniform vec3 uCore;            // white: crack core and shard edge line
 
 in vec2 vUv;
 out vec4 outColor;
@@ -105,12 +105,12 @@ void main() {
       float edge = clamp(edgeAt(q, uBoundaries[i]) + edgeAt(q, uBoundaries[i + 1]), 0.0, 1.0) * fade;
       glow = mix(glow, 0.0, s);
       core = mix(core, 0.0, s);
-      col = mix(col, uLight, glow * 0.85);
-      col = mix(col, uBone, core);
-      col = mix(col, uLight, edge * s);
+      col = mix(col, uGlow, glow * 0.85);
+      col = mix(col, uCore, core);
+      col = mix(col, uCore, edge * s);
     } else {
-      col = mix(col, uLight, glow * 0.85);
-      col = mix(col, uBone, core);
+      col = mix(col, uGlow, glow * 0.85);
+      col = mix(col, uCore, core);
     }
     outColor = vec4(col, 1.0);
     return;

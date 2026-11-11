@@ -1,16 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import fc from 'fast-check';
 import {
-  bodyFromPoseLandmarks,
   composeMat4,
-  createBodyState,
   decomposeMat4,
   FaceSmoother,
   FACE_LANDMARK_COUNT,
   mirrorLandmarks,
   mirrorMat4X,
   quatSlerp,
-  smoothBody,
 } from './poseMath';
 import { expAlpha } from './faceMath';
 
@@ -165,70 +162,3 @@ describe('FaceSmoother', () => {
   });
 });
 
-describe('bodyFromPoseLandmarks', () => {
-  /** A person facing the camera: their left shoulder (11) is on the right of the raw image. */
-  function rawPose(): { x: number; y: number; visibility: number }[] {
-    const lm = Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, visibility: 0.9 }));
-    lm[11] = { x: 0.7, y: 0.6, visibility: 0.95 }; // subject's left shoulder
-    lm[12] = { x: 0.3, y: 0.6, visibility: 0.8 }; // subject's right shoulder
-    lm[15] = { x: 0.8, y: 0.9, visibility: 0.5 }; // subject's left wrist
-    lm[16] = { x: 0.2, y: 0.9, visibility: 0.4 };
-    lm[23] = { x: 0.65, y: 1.0, visibility: 0.3 };
-    lm[24] = { x: 0.35, y: 1.0, visibility: 0.3 };
-    lm[0] = { x: 0.5, y: 0.3, visibility: 1 };
-    return lm;
-  }
-
-  it('mirrors x so the subject-left joints land on the screen-left', () => {
-    const out = createBodyState();
-    expect(bodyFromPoseLandmarks(rawPose(), out)).toBe(true);
-    expect(out.valid).toBe(true);
-    expect(out.shoulderL.x).toBeCloseTo(0.3, 6);
-    expect(out.shoulderR.x).toBeCloseTo(0.7, 6);
-    expect(out.shoulderL.x).toBeLessThan(out.shoulderR.x);
-    expect(out.wristL.x).toBeLessThan(out.wristR.x);
-    expect(out.hipL.x).toBeLessThan(out.hipR.x);
-    expect(out.shoulderL.vis).toBeCloseTo(0.95, 6);
-    expect(out.nose.y).toBeCloseTo(0.3, 6);
-  });
-
-  it('mirroring the raw frame swaps every screen-left value with its screen-right counterpart', () => {
-    fc.assert(
-      fc.property(
-        fc.array(fc.record({ x: fc.double({ min: 0, max: 1, noNaN: true }), y: fc.double({ min: 0, max: 1, noNaN: true }), visibility: fc.double({ min: 0, max: 1, noNaN: true }) }), { minLength: 33, maxLength: 33 }),
-        (lm) => {
-          // Raw image flipped horizontally and anatomical labels swapped = the same person seen in a mirror.
-          const flipped = lm.map((p) => ({ ...p, x: 1 - p.x }));
-          for (const [l, r] of [[11, 12], [13, 14], [15, 16], [23, 24]]) [flipped[l], flipped[r]] = [flipped[r], flipped[l]];
-          const a = createBodyState();
-          const b = createBodyState();
-          bodyFromPoseLandmarks(lm, a);
-          bodyFromPoseLandmarks(flipped, b);
-          for (const [l, r] of [['shoulderL', 'shoulderR'], ['elbowL', 'elbowR'], ['wristL', 'wristR'], ['hipL', 'hipR']] as const) {
-            expect(b[l].x).toBeCloseTo(1 - a[r].x, 9);
-            expect(b[l].y).toBeCloseTo(a[r].y, 9);
-            expect(b[l].vis).toBeCloseTo(a[r].vis, 9);
-          }
-        },
-      ),
-    );
-  });
-
-  it('rejects missing input', () => {
-    const out = createBodyState();
-    expect(bodyFromPoseLandmarks(null, out)).toBe(false);
-    expect(bodyFromPoseLandmarks([], out)).toBe(false);
-    expect(out.valid).toBe(false);
-  });
-
-  it('smoothBody snaps first, then follows with ~70 ms smoothing', () => {
-    const target = createBodyState();
-    bodyFromPoseLandmarks(rawPose(), target);
-    const s = createBodyState();
-    smoothBody(s, target, 16);
-    expect(s.shoulderL.x).toBeCloseTo(0.3, 6);
-    target.shoulderL.x = 0.4;
-    smoothBody(s, target, 70);
-    expect(s.shoulderL.x).toBeCloseTo(0.3 + 0.1 * expAlpha(70, 70), 6);
-  });
-});

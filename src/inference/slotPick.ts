@@ -1,8 +1,8 @@
 /** The heavy models that share the one per-tick slot after hand tracking. */
-export type SlotModel = 'mask' | 'face' | 'pose';
+export type SlotModel = 'mask' | 'face';
 
-/** Target intervals: mask and face 10 Hz (the Person_Center floor), pose ~9 Hz. */
-export const SLOT_TARGET_MS: Readonly<Record<SlotModel, number>> = { mask: 100, face: 100, pose: 110 };
+/** Target intervals: mask and face 10 Hz (the Person_Center floor). */
+export const SLOT_TARGET_MS: Readonly<Record<SlotModel, number>> = { mask: 100, face: 100 };
 
 export interface SlotCandidate {
   model: SlotModel;
@@ -15,7 +15,7 @@ export interface SlotCandidate {
  * Chooses at most one slot model for this tick. A model is due when it would
  * otherwise be late by the next tick (elapsed + period / 2 >= target); among
  * due models the most overdue relative to its target wins, ties go to the
- * earlier candidate (pass them in priority order: mask, face, pose). Returns
+ * earlier candidate (pass them in priority order: mask, face). Returns
  * null when nothing is due.
  */
 export function pickSlot(candidates: ReadonlyArray<SlotCandidate>, nowMs: number, tickPeriodMs: number): SlotModel | null {

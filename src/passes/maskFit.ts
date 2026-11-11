@@ -1,14 +1,15 @@
 /*
- * Sculpted mask (public/models/noir_mask.*) -> MediaPipe canonical face
- * space (cm; +x toward the subject's left, +y up, +z out of the face).
+ * Spider-Man mask model (public/models/spider_mask.*) -> MediaPipe canonical
+ * face space (cm; +x toward the subject's left, +y up, +z out of the face).
  *
- * The asset header carries four anchors on the model (eye-socket centres
- * from the dropped MCU lens meshes, the nose tip, the chin). They are mapped
+ * The asset header carries four anchors on the model (the lens centroids,
+ * the nose tip, the chin). They are mapped
  * onto the canonical face model's eye centres (midpoints of 33/133 and
  * 263/362), nose tip (1) and chin (152) by a weighted least-squares
  * similarity (Horn's quaternion method: uniform scale, proper rotation,
  * translation). The result is then inflated about the head centre so the
- * mask sits just outside the real face, and nudged by a small offset.
+ * mask sits just outside the real face, nudged by a small offset and
+ * squeezed horizontally so the model's lenses sit over the user's eyes.
  */
 
 export type V3 = readonly [number, number, number];
@@ -33,13 +34,26 @@ export interface MaskAnchors {
 /** Tunables of the fit. */
 export const MASK_FIT = {
   /**
-   * Least-squares weights. The MCU lens centroids sit ~2 cm wider apart than
-   * human eyes, so the eyes weigh less than the nose / chin (they mostly fix
-   * the roll and the eye height).
+   * Least-squares weights. The lens centroids sit wider apart than human
+   * eyes; weighting them more would only shrink the head, so the eyes weigh
+   * the same as the nose / chin and xScale lines the lenses up.
    */
-  weights: { eyeL: 0.5, eyeR: 0.5, noseTip: 1, chin: 1 },
-  /** Uniform growth about INFLATE_CENTER so the fabric sits just outside the face. */
-  inflate: 0.04,
+  weights: { eyeL: 1, eyeR: 1, noseTip: 1, chin: 1 },
+  /** Uniform growth about INFLATE_CENTER so the fabric covers the real head (hair, ears). */
+  inflate: 0.15,
+  /** Horizontal squeeze about the face's centre line (canonical x), applied last; 1 = none. */
+  xScale: 1,
+  /**
+   * The model's lens centroids sit wider apart than human eyes, more so on
+   * the inflated head. The lens parts are moved toward the centre line so
+   * their centroids land at this |x| (canonical cm; the eyes are at 3.15, the
+   * lenses are ~5 cm wide, so the eyes end up well inside them) ...
+   */
+  lensEyeX: 3.7,
+  /** ... their outer side narrowed by this factor (the inner side scales by lensEyeX / centroid) ... */
+  lensWidth: 0.85,
+  /** ... and this far toward the viewer so they stay in front of the fabric. */
+  lensLift: 0.9,
   /** Inflation centre, canonical cm (inside the head, the hat's head proxy centre). */
   inflateCenter: [0, 1, -6.5] as V3,
   /** Final nudge in canonical space, cm. */
@@ -164,7 +178,7 @@ export function fitMaskAnchors(anchors: MaskAnchors, fit = MASK_FIT): Similarity
   );
 }
 
-/** The full model -> canonical matrix (column-major 4x4): fit, inflation about the head centre, offset. */
+/** The full model -> canonical matrix (column-major 4x4): fit, inflation about the head centre, offset, x squeeze. */
 export function maskFitMatrix(anchors: MaskAnchors, fit = MASK_FIT, out: Float32Array = new Float32Array(16)): Float32Array {
   const f = fitMaskAnchors(anchors, fit);
   const g = 1 + fit.inflate;
@@ -176,6 +190,25 @@ export function maskFitMatrix(anchors: MaskAnchors, fit = MASK_FIT, out: Float32
     // p' = c + g (f(p) - c) + offset
     out[12 + r] = c[r] + g * (f.t[r] - c[r]) + fit.offset[r];
   }
+  for (const k of [0, 4, 8, 12]) out[k] *= fit.xScale;
   out[15] = 1;
   return out;
+}
+
+/**
+ * Lens part placement in canonical cm for the vertex shader:
+ * [fitted centroid |x|, target |x|, outer width factor, forward lift]. A vertex
+ * inside the centroid is scaled by target / centroid (so it never crosses the
+ * centre line), one outside moves to target + (|x| - centroid) * width.
+ */
+export function lensPlacement(anchors: MaskAnchors, fitMatrix: ArrayLike<number>, fit = MASK_FIT): [number, number, number, number] {
+  const a = anchors.eyeL;
+  const x = Math.abs(fitMatrix[0] * a[0] + fitMatrix[4] * a[1] + fitMatrix[8] * a[2] + fitMatrix[12]);
+  return [x, Math.min(x, fit.lensEyeX), fit.lensWidth, fit.lensLift];
+}
+
+/** Where lensPlacement moves a lens point at canonical x. */
+export function placeLensX(x: number, p: readonly [number, number, number, number]): number {
+  const ax = Math.abs(x);
+  return Math.sign(x) * (ax < p[0] ? (ax * p[1]) / p[0] : p[1] + (ax - p[0]) * p[2]);
 }

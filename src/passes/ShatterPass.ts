@@ -1,4 +1,4 @@
-import { PALETTE_VEC3 } from '../app/palette.ts';
+import { SPIDER_VEC3 } from '../app/palette.ts';
 import type { GlContext } from '../gl/GlContext.ts';
 import { GlState } from '../gl/GlState.ts';
 import { Program } from '../gl/Program.ts';
@@ -62,8 +62,8 @@ export class ShatterPass implements RenderPass {
     p.setFloat('uAspect', frame.size.w / Math.max(1, frame.size.h));
     p.setFloat('uCrack', t.progress.crack);
     p.setFloat('uSeparate', t.progress.separate);
-    p.setFloat('uLight', PALETTE_VEC3.light);
-    p.setFloat('uBone', PALETTE_VEC3.bone);
+    p.setFloat('uGlow', SPIDER_VEC3.red);
+    p.setFloat('uCore', SPIDER_VEC3.white);
     this.setArray('uBoundaries', w.boundariesRad);
     this.setArray('uDir', w.dirRad);
     this.setArray('uSpeed', w.speed);

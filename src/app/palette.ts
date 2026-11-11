@@ -1,12 +1,12 @@
 export type Vec3 = readonly [number, number, number];
 
-function hexToVec3(hex: string): Vec3 {
+export function hexToVec3(hex: string): Vec3 {
   const n = parseInt(hex.slice(1), 16);
   return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
 }
 
 export const PALETTE_HEX = {
-  // Legacy monochrome entries still used by the debug overlay and the shatter.
+  // Legacy monochrome entries still used by the debug overlay.
   ash: '#8E8F94',
   mist: '#C9CACD',
   bone: '#ECECEA',
@@ -14,27 +14,31 @@ export const PALETTE_HEX = {
   light: '#FFFFFF',
 } as const;
 
-/** Spider-Noir palette (pure greys, no hue). */
-export const NOIR_HEX = {
-  black: '#050505',
-  ink: '#111111',
-  coal: '#1E1E1E',
-  graphite: '#3A3A3A',
-  steel: '#6E6E6E',
-  silver: '#A8A8A8',
-  paper: '#E6E6E6',
+/** Spider-Man comic palette (see .kiro/steering/design.md). */
+export const SPIDER_HEX = {
+  /** Dominant red of the mask's baseColor texture (spider_mask.json dominantRed). */
+  red: '#BE121D',
+  /** Black ink: outlines, web lines. */
+  ink: '#0A0A10',
+  /** Deep navy shadows of the room and the figure. */
+  navy: '#0B1530',
+  /** Muted blue midtone of the room. */
+  blue: '#34507F',
+  /** Warm comic paper: muted highlights. */
+  paper: '#EFE9DA',
   white: '#FFFFFF',
+  /** Print misregistration plates. */
+  cyan: '#22B8D8',
 } as const;
 
-export const NOIR_VEC3 = {
-  black: hexToVec3(NOIR_HEX.black),
-  ink: hexToVec3(NOIR_HEX.ink),
-  coal: hexToVec3(NOIR_HEX.coal),
-  graphite: hexToVec3(NOIR_HEX.graphite),
-  steel: hexToVec3(NOIR_HEX.steel),
-  silver: hexToVec3(NOIR_HEX.silver),
-  paper: hexToVec3(NOIR_HEX.paper),
-  white: hexToVec3(NOIR_HEX.white),
+export const SPIDER_VEC3 = {
+  red: hexToVec3(SPIDER_HEX.red),
+  ink: hexToVec3(SPIDER_HEX.ink),
+  navy: hexToVec3(SPIDER_HEX.navy),
+  blue: hexToVec3(SPIDER_HEX.blue),
+  paper: hexToVec3(SPIDER_HEX.paper),
+  white: hexToVec3(SPIDER_HEX.white),
+  cyan: hexToVec3(SPIDER_HEX.cyan),
 } as const;
 
 export const PALETTE_VEC3 = {

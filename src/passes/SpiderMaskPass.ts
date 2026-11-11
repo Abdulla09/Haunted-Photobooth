@@ -4,21 +4,22 @@ import { GlState } from '../gl/GlState.ts';
 import { Program } from '../gl/Program.ts';
 import { Quad } from '../gl/Quad.ts';
 import { createTarget, disposeTarget, type Target } from '../gl/Targets.ts';
-import { NOIR_VEC3 } from '../app/palette.ts';
+import { SPIDER_VEC3 } from '../app/palette.ts';
 import fullscreenVert from '../shaders/fullscreen.vert.glsl?raw';
 import halftoneSrc from '../shaders/halftone.glsl?raw';
-import maskVert from '../shaders/noir_mask.vert.glsl?raw';
-import maskFrag from '../shaders/noir_mask.frag.glsl?raw';
-import compositeFrag from '../shaders/noir_hat_composite.frag.glsl?raw';
-import { FACE_FAR, FACE_FOVY_RAD, FACE_NEAR, mulMat4, perspectiveMat4 } from './fedoraMesh.ts';
-import { loadMaskAsset, type MaskAsset } from './maskAsset.ts';
-import { maskFitMatrix } from './maskFit.ts';
-import { halftoneCellPx } from './noirMath.ts';
+import maskVert from '../shaders/spider_mask.vert.glsl?raw';
+import maskFrag from '../shaders/spider_mask.frag.glsl?raw';
+import compositeFrag from '../shaders/mesh_composite.frag.glsl?raw';
+import { halftoneCellPx } from './comicMath.ts';
+import { FACE_FAR, FACE_FOVY_RAD, FACE_NEAR, mulMat4, normalMat3, perspectiveMat4 } from './faceProjection.ts';
+import { loadMaskAsset, type MaskAsset, type MaskPart } from './maskAsset.ts';
+import { lensPlacement, maskFitMatrix } from './maskFit.ts';
 import type { FrameState, RenderPass } from './Pass.ts';
 
-/** Key light from the upper left, toward the viewer (view space), same as the hat and the collar. */
-const LIGHT_DIR = normalize3([-0.55, 0.65, 0.5]);
+/** Key light from the upper left, toward the viewer (view space). */
+export const LIGHT_DIR = normalize3([-0.55, 0.65, 0.5]);
 const MSAA_SAMPLES = 4;
+const PART_ID = { head: 0, glass: 1, frames: 2 } as const;
 
 function normalize3(v: [number, number, number]): [number, number, number] {
   const l = Math.hypot(v[0], v[1], v[2]);
@@ -26,33 +27,36 @@ function normalize3(v: [number, number, number]): [number, number, number] {
 }
 
 /**
- * Spider-Noir fabric mask: the sculpted head model (public/models/noir_mask.*,
+ * Spider-Man mask: the head model with its own lenses (public/models/spider_mask.*,
  * "Spider-Man" by Kuzzy, CC-BY-4.0), rigid, fitted once onto MediaPipe's
- * canonical face (maskFit.ts) and placed like the hat: model = face matrix *
- * fit, view = identity, the face projection with the output aspect.
- * Toon-shaded with the baked web lines (noir_mask.frag.glsl).
+ * canonical face (maskFit.ts): model = face matrix * fit, view = identity,
+ * the face projection with the output aspect; the lens parts are moved over
+ * the user's eyes (maskFit.lensPlacement). Comic cel shading in the
+ * model's colours (spider_mask.frag.glsl), one draw per part.
  *
- * The asset loads asynchronously; until it is ready the pass draws nothing
- * (the figure's SDF hood stays the black head). Drawn after the figure and
- * the collar, before the goggles and the hat. Pass-owned 4x MSAA colour +
- * depth buffer cleared to transparent, depth test, back faces culled (the
- * glTF is CCW-front, the fit and the mirrored face matrix are proper
- * rotations, so the winding is kept), resolve, premultiplied composite.
+ * The asset loads asynchronously; until it is ready the pass draws nothing.
+ * Pass-owned 4x MSAA colour + depth buffer cleared to transparent, depth
+ * test, head back faces culled (the glTF is CCW-front, the fit and the
+ * mirrored face matrix keep det > 0), the double-sided lens parts unculled;
+ * resolve, premultiplied composite.
  */
-export class NoirMaskPass implements RenderPass {
-  readonly name = 'noir-mask';
+export class SpiderMaskPass implements RenderPass {
+  readonly name = 'spider-mask';
   private ctx!: GlContext;
   private program!: Program;
   private composite!: Program;
   private quad!: Quad;
   private vao: WebGLVertexArrayObject | null = null;
   private buffers: WebGLBuffer[] = [];
-  private webTex: WebGLTexture | null = null;
-  private indexCount = 0;
+  private colorTex: WebGLTexture | null = null;
+  private parts: MaskPart[] = [];
   private ready = false;
   private disposed = false;
+  private eyeY = 2.2;
+  private lens: [number, number, number, number] = [0, 0, 1, 0];
   private readonly fit = new Float32Array(16);
   private readonly model = new Float32Array(16);
+  private readonly normalMat = new Float32Array(9);
   private readonly proj = new Float32Array(16);
   private msFbo: WebGLFramebuffer | null = null;
   private msColor: WebGLRenderbuffer | null = null;
@@ -69,25 +73,25 @@ export class NoirMaskPass implements RenderPass {
   init(ctx: GlContext): void {
     this.ctx = ctx;
     const gl = ctx.gl;
-    this.program = new Program(gl, maskVert, withIncludes(maskFrag, halftoneSrc), 'noir_mask');
-    this.composite = new Program(gl, fullscreenVert, compositeFrag, 'noir_mask_composite');
+    this.program = new Program(gl, maskVert, withIncludes(maskFrag, halftoneSrc), 'spider_mask');
+    this.composite = new Program(gl, fullscreenVert, compositeFrag, 'mesh_composite');
     this.quad = new Quad(gl);
     loadMaskAsset()
-      .then(({ asset, web }) => {
-        if (!this.disposed) this.upload(asset, web);
-        web.close();
+      .then(({ asset, color }) => {
+        if (!this.disposed) this.upload(asset, color);
+        color.close();
       })
-      .catch((e: unknown) => console.warn('noir-mask: asset unavailable, using the hood only', e));
+      .catch((e: unknown) => console.warn('spider-mask: asset unavailable', e));
   }
 
-  private upload(asset: MaskAsset, web: ImageBitmap): void {
+  private upload(asset: MaskAsset, color: ImageBitmap): void {
     const gl = this.ctx.gl;
     const vao = gl.createVertexArray();
-    if (!vao) throw new Error('noir-mask: failed to create VAO');
+    if (!vao) throw new Error('spider-mask: failed to create VAO');
     gl.bindVertexArray(vao);
     const attrib = (loc: number, data: Float32Array | Uint16Array, size: number, type: number, normalized: boolean): void => {
       const buf = gl.createBuffer();
-      if (!buf) throw new Error('noir-mask: failed to create buffer');
+      if (!buf) throw new Error('spider-mask: failed to create buffer');
       this.buffers.push(buf);
       gl.bindBuffer(gl.ARRAY_BUFFER, buf);
       gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
@@ -98,7 +102,7 @@ export class NoirMaskPass implements RenderPass {
     attrib(1, asset.normals, 3, gl.FLOAT, false);
     attrib(2, asset.uvs, 2, gl.UNSIGNED_SHORT, true);
     const ib = gl.createBuffer();
-    if (!ib) throw new Error('noir-mask: failed to create index buffer');
+    if (!ib) throw new Error('spider-mask: failed to create index buffer');
     this.buffers.push(ib);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, asset.indices, gl.STATIC_DRAW);
@@ -106,25 +110,29 @@ export class NoirMaskPass implements RenderPass {
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
     this.vao = vao;
-    this.indexCount = asset.indices.length;
+    this.parts = asset.header.parts;
 
-    // Web lines: single channel, mipmapped trilinear (glTF UVs: v down = image rows top first, no flip).
+    // Colour texture: sRGB values sampled as-is, mipmapped trilinear (glTF UVs: v down = rows top first, no flip).
     const tex = gl.createTexture();
-    if (!tex) throw new Error('noir-mask: failed to create texture');
+    if (!tex) throw new Error('spider-mask: failed to create texture');
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, gl.RED, gl.UNSIGNED_BYTE, web);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, color);
     gl.generateMipmap(gl.TEXTURE_2D);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.bindTexture(gl.TEXTURE_2D, null);
-    this.webTex = tex;
+    this.colorTex = tex;
 
     maskFitMatrix(asset.header.anchors, undefined, this.fit);
+    // Lens centre height in canonical space (the lens shadow splits there).
+    const e = asset.header.anchors.eyeL;
+    this.eyeY = this.fit[1] * e[0] + this.fit[5] * e[1] + this.fit[9] * e[2] + this.fit[13];
+    this.lens = lensPlacement(asset.header.anchors, this.fit);
     this.ready = true;
   }
 
@@ -140,7 +148,7 @@ export class NoirMaskPass implements RenderPass {
     this.msColor = gl.createRenderbuffer();
     this.msDepth = gl.createRenderbuffer();
     this.msFbo = gl.createFramebuffer();
-    if (!this.msColor || !this.msDepth || !this.msFbo) throw new Error('noir-mask: failed to allocate framebuffer');
+    if (!this.msColor || !this.msDepth || !this.msFbo) throw new Error('spider-mask: failed to allocate framebuffer');
     gl.bindRenderbuffer(gl.RENDERBUFFER, this.msColor);
     gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.RGBA8, w, h);
     gl.bindRenderbuffer(gl.RENDERBUFFER, this.msDepth);
@@ -151,7 +159,7 @@ export class NoirMaskPass implements RenderPass {
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, this.msDepth);
     const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    if (status !== gl.FRAMEBUFFER_COMPLETE) throw new Error(`noir-mask: framebuffer incomplete 0x${status.toString(16)}`);
+    if (status !== gl.FRAMEBUFFER_COMPLETE) throw new Error(`spider-mask: framebuffer incomplete 0x${status.toString(16)}`);
     this.resolve = createTarget(gl, w, h);
     this.fbW = w;
     this.fbH = h;
@@ -170,18 +178,19 @@ export class NoirMaskPass implements RenderPass {
 
   render(frame: FrameState): void {
     const gl = this.ctx.gl;
-    if (!this.vao || !this.webTex) return;
+    if (!this.vao || !this.colorTex) return;
     const face = frame.face.matrix;
     for (let i = 0; i < 16; i++) if (!Number.isFinite(face[i])) return;
+    mulMat4(face, this.fit, this.model);
+    if (!normalMat3(this.model, this.normalMat)) return;
     const target = this.pickTarget(frame);
     const w = target ? target.w : frame.size.w;
     const h = target ? target.h : frame.size.h;
     this.ensureBuffers(w, h);
     const resolve = this.resolve!;
     perspectiveMat4(FACE_FOVY_RAD, w / h, FACE_NEAR, FACE_FAR, this.proj);
-    mulMat4(face, this.fit, this.model);
 
-    // 1. Mesh into the MSAA buffer (depth test, back faces culled).
+    // 1. Mesh into the MSAA buffer (depth test).
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.msFbo);
     gl.viewport(0, 0, w, h);
     gl.disable(gl.BLEND);
@@ -191,33 +200,40 @@ export class NoirMaskPass implements RenderPass {
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST);
-    gl.depthFunc(gl.LESS);
-    gl.enable(gl.CULL_FACE);
+    gl.depthFunc(gl.LEQUAL);
     gl.cullFace(gl.BACK);
     gl.frontFace(gl.CCW);
 
     const p = this.program;
     p.use();
-    gl.uniformMatrix4fv(p.loc('uModel'), false, this.model);
+    gl.uniformMatrix4fv(p.loc('uFace'), false, face);
     gl.uniformMatrix4fv(p.loc('uFit'), false, this.fit);
+    gl.uniformMatrix3fv(p.loc('uNormalMat'), false, this.normalMat);
     gl.uniformMatrix4fv(p.loc('uProj'), false, this.proj);
     p.setFloat('uLightDir', LIGHT_DIR);
     p.setFloat('uCell', halftoneCellPx(h));
-    p.setFloat('uBlack', NOIR_VEC3.black);
-    p.setFloat('uInk', NOIR_VEC3.ink);
-    p.setFloat('uCoal', NOIR_VEC3.coal);
-    p.setFloat('uGraphite', NOIR_VEC3.graphite);
-    p.setFloat('uSteel', NOIR_VEC3.steel);
-    p.setFloat('uSilver', NOIR_VEC3.silver);
+    p.setFloat('uRed', SPIDER_VEC3.red);
+    p.setFloat('uInk', SPIDER_VEC3.ink);
+    p.setFloat('uNavy', SPIDER_VEC3.navy);
+    p.setFloat('uEyeY', this.eyeY);
+    p.setFloat('uLens', this.lens);
     gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, this.webTex);
-    p.setInt('uWeb', 0);
+    gl.bindTexture(gl.TEXTURE_2D, this.colorTex);
+    p.setInt('uTex', 0);
     gl.bindVertexArray(this.vao);
-    gl.drawElements(gl.TRIANGLES, this.indexCount, gl.UNSIGNED_SHORT, 0);
+    for (const part of this.parts) {
+      const id = PART_ID[part.name] ?? 0;
+      if (id === 0) gl.enable(gl.CULL_FACE);
+      else gl.disable(gl.CULL_FACE);
+      p.setInt('uPart', id);
+      p.setFloat('uColor', part.color);
+      gl.drawElements(gl.TRIANGLES, part.indexCount, gl.UNSIGNED_SHORT, part.firstIndex * 2);
+    }
     gl.bindVertexArray(null);
     gl.bindTexture(gl.TEXTURE_2D, null);
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.CULL_FACE);
+    gl.depthFunc(gl.LESS);
 
     // 2. Resolve the MSAA colour.
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.msFbo);
@@ -230,9 +246,7 @@ export class NoirMaskPass implements RenderPass {
     const c = this.composite;
     c.use();
     gl.bindTexture(gl.TEXTURE_2D, resolve.tex);
-    c.setInt('uHat', 0);
-    c.setFloat('uResolution', [w, h]);
-    c.setInt('uShadowOn', 0);
+    c.setInt('uLayer', 0);
     this.quad.draw();
 
     // Back to the baseline.
@@ -251,9 +265,9 @@ export class NoirMaskPass implements RenderPass {
     this.freeBuffers();
     if (this.vao) gl.deleteVertexArray(this.vao);
     for (const b of this.buffers) gl.deleteBuffer(b);
-    if (this.webTex) gl.deleteTexture(this.webTex);
+    if (this.colorTex) gl.deleteTexture(this.colorTex);
     this.vao = null;
-    this.webTex = null;
+    this.colorTex = null;
     this.buffers = [];
     this.ready = false;
     this.program.dispose();

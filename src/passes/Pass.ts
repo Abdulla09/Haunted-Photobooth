@@ -1,7 +1,6 @@
 import type { GlContext } from '../gl/GlContext.ts';
 import type { Target } from '../gl/Targets.ts';
-import type { BodyState, FaceState } from '../inference/poseMath.ts';
-import type { HandsState } from './gloveMath.ts';
+import type { FaceState } from '../inference/poseMath.ts';
 
 export type Mode = 'normal' | 'transitioning' | 'monster';
 
@@ -20,9 +19,9 @@ export interface FrameState {
   twos: number;
   mode: Mode;
   /**
-   * Monster_Mode background: true = the noir room (defocused, crushed, bloom,
-   * haze, halftone); false = the plain mirrored camera image (the grade still
-   * runs over it). The figure drops its hood backfill when false.
+   * Monster_Mode background: true = the comic room (defocused, navy /
+   * blue posterize, halftone, soft ink); false = the plain mirrored camera
+   * image (the shared print grade still runs over it).
    */
   backgroundEffect: boolean;
   burstStartMs: number | null;
@@ -39,13 +38,9 @@ export interface FrameState {
    * Buffers are reused across frames; do not keep references past the frame.
    */
   face: FaceState;
-  /** Smoothed body joints, mirrored, y down; L / R = screen-left / screen-right. */
-  body: BodyState;
-  /** Fresh hand landmarks (count 0 when no hand or stale), mirrored, y down; see gloveMath. */
-  hands: HandsState;
   hasSegmenter: boolean;
   transition: { progress: TransitionSnapshot; origin: { x: number; y: number } } | null;
-  /** monster: noir scene; grade: film-graded monster image (what is presented); normal: feed for the shatter. */
+  /** monster: comic scene; grade: print-graded monster image (what is presented); normal: feed for the shatter. */
   targets: { monster: Target; grade: Target; normal: Target };
 }
 

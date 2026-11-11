@@ -2,10 +2,11 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
-import { applySimilarity, CANONICAL_ANCHORS, fitMaskAnchors, fitSimilarity, MASK_FIT, maskFitMatrix, type MaskAnchors, type V3 } from './maskFit.ts';
-import { mulMat4 } from './fedoraMesh.ts';
+import { applySimilarity, CANONICAL_ANCHORS, fitMaskAnchors, fitSimilarity, lensPlacement, MASK_FIT, placeLensX, maskFitMatrix, type MaskAnchors, type V3 } from './maskFit.ts';
+import { mulMat4, normalMat3 } from './faceProjection.ts';
+import { parseMaskAsset, type MaskAssetHeader } from './maskAsset.ts';
 
-const header = JSON.parse(readFileSync(new URL('../../public/models/noir_mask.json', import.meta.url), 'utf8')) as { anchors: MaskAnchors };
+const header = JSON.parse(readFileSync(new URL('../../public/models/spider_mask.json', import.meta.url), 'utf8')) as { anchors: MaskAnchors };
 
 function rotFromAxisAngle(ax: V3, ang: number): number[] {
   const l = Math.hypot(...ax);
@@ -65,9 +66,47 @@ describe('mask fit on the real asset', () => {
     }
   });
 
+  it('puts the model lenses over the canonical eyes (full matrix)', () => {
+    for (const key of ['eyeL', 'eyeR'] as const) {
+      const a = header.anchors[key];
+      const x0 = M[0] * a[0] + M[4] * a[1] + M[8] * a[2] + M[12];
+      const x = placeLensX(x0, lensPlacement(header.anchors, M));
+      const y = M[1] * a[0] + M[5] * a[1] + M[9] * a[2] + M[13];
+      expect(Math.abs(x - CANONICAL_ANCHORS[key][0])).toBeLessThan(0.9);
+      expect(Math.abs(y - CANONICAL_ANCHORS[key][1])).toBeLessThan(0.9);
+    }
+  });
+
+  it('keeps the placed lens frames on their own side, clear of the centre line', () => {
+    const h = header as unknown as MaskAssetHeader;
+    const raw = readFileSync(new URL('../../public/models/spider_mask.bin', import.meta.url));
+    const a = parseMaskAsset(h, raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer);
+    const place = lensPlacement(header.anchors, M);
+    let minX = Infinity;
+    for (const part of h.parts.filter((p) => !p.textured)) {
+      for (let i = part.firstIndex; i < part.firstIndex + part.indexCount; i++) {
+        const v = a.indices[i] * 3;
+        const x = M[0] * a.positions[v] + M[4] * a.positions[v + 1] + M[8] * a.positions[v + 2] + M[12];
+        const px = placeLensX(x, place);
+        expect(Math.sign(px)).toBe(Math.sign(x));
+        minX = Math.min(minX, Math.abs(px));
+      }
+    }
+    expect(minX).toBeGreaterThan(0.5);
+  });
+
+  it('normalMat3 inverts the squeeze: transformed normals stay perpendicular to transformed tangents', () => {
+    const n = new Float32Array(9);
+    expect(normalMat3(M, n)).toBe(true);
+    // Tangent t = (1, 0, -1) / normal (1, 0, 1) in model space.
+    const tx = [M[0] - M[8], M[1] - M[9], M[2] - M[10]];
+    const nx = [n[0] + n[6], n[1] + n[7], n[2] + n[8]];
+    expect(tx[0] * nx[0] + tx[1] * nx[1] + tx[2] * nx[2]).toBeCloseTo(0, 6);
+  });
+
   it('the matrix includes the inflation, and a mirrored face matrix S*M*S keeps det > 0', () => {
     const det3 = (m: ArrayLike<number>) => m[0] * (m[5] * m[10] - m[9] * m[6]) - m[4] * (m[1] * m[10] - m[9] * m[2]) + m[8] * (m[1] * m[6] - m[5] * m[2]);
-    expect(Math.cbrt(det3(M))).toBeCloseTo(f.scale * (1 + MASK_FIT.inflate), 5);
+    expect(Math.cbrt(det3(M))).toBeCloseTo(f.scale * (1 + MASK_FIT.inflate) * Math.cbrt(MASK_FIT.xScale), 5);
     // Mirrored face pose: S * (yaw rotation + translation) * S, S = diag(-1, 1, 1).
     const r = rotFromAxisAngle([0.2, 1, 0.1], 0.4);
     const pose = new Float32Array([r[0], r[3], r[6], 0, r[1], r[4], r[7], 0, r[2], r[5], r[8], 0, 3, -2, -50, 1]);
