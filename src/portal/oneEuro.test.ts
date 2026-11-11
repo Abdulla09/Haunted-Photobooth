@@ -183,3 +183,97 @@ describe('Property 14: Smoother halves the noise', () => {
     );
   });
 });
+
+/** A quad with at least one non-finite coordinate (index 2i is corner i's x, 2i + 1 its y). */
+const nonFiniteQuadArb: fc.Arbitrary<Quad> = fc
+  .record({
+    quad: finiteQuadArb,
+    bad: fc.uniqueArray(
+      fc.record({
+        index: fc.integer({ min: 0, max: 7 }),
+        value: fc.constantFrom(Number.NaN, Infinity, -Infinity),
+      }),
+      { minLength: 1, maxLength: 8, selector: (b) => b.index },
+    ),
+  })
+  .map(({ quad, bad }) => {
+    const coords = quad.flatMap((p) => [p.x, p.y]);
+    for (const b of bad) coords[b.index] = b.value;
+    return [0, 1, 2, 3].map((i) => ({ x: coords[2 * i], y: coords[2 * i + 1] })) as unknown as Quad;
+  });
+
+/** Updates after the rejected one: positive steps continuing from the last accepted time. */
+const suffixArb = fc.array(
+  fc.record({ quad: finiteQuadArb, dtMs: fc.double({ min: 1, max: 200, noNaN: true }) }),
+  { minLength: 1, maxLength: 10 },
+);
+
+/** Feeds the history to a smoother and returns the last accepted time (startMs if the history is empty). */
+function play(smoother: CornerSmoother, history: { startMs: number; steps: { quad: Quad; dtMs: number }[] }): number {
+  let t = history.startMs;
+  let last = t;
+  for (const step of history.steps) {
+    smoother.update(step.quad, t);
+    last = t;
+    t += step.dtMs;
+  }
+  return last;
+}
+
+/** Runs the same suffix on the smoother and its twin; every output must be identical. */
+function expectSameFuture(
+  smoother: CornerSmoother,
+  twin: CornerSmoother,
+  lastMs: number,
+  suffix: { quad: Quad; dtMs: number }[],
+): void {
+  expect(smoother.last).toEqual(twin.last);
+  let t = lastMs;
+  for (const step of suffix) {
+    t += step.dtMs;
+    expect(smoother.update(step.quad, t)).toEqual(twin.update(step.quad, t));
+  }
+}
+
+describe('Property 15: Rejected smoother updates leave the state unchanged', () => {
+  // Feature: portal-gesture, Property 15: Rejected smoother updates leave the state unchanged
+  const nonEmptyHistoryArb = historyArb.filter((h) => h.steps.length > 0);
+
+  it('returns the previous output for a non-increasing or non-finite nowMs and leaves the state unchanged', () => {
+    const rejectedTimeArb = fc.oneof(
+      fc.double({ min: 0, max: 1e6, noNaN: true }).map((back) => ({ back, nonFinite: null as number | null })),
+      fc.constantFrom(Number.NaN, Infinity, -Infinity).map((v) => ({ back: 0, nonFinite: v as number | null })),
+    );
+    fc.assert(
+      fc.property(nonEmptyHistoryArb, finiteQuadArb, rejectedTimeArb, suffixArb, (history, quad, rej, suffix) => {
+        const smoother = new CornerSmoother(PARAMS);
+        const twin = new CornerSmoother(PARAMS);
+        const lastMs = play(smoother, history);
+        play(twin, history);
+
+        const previous = smoother.last;
+        const nowMs = rej.nonFinite ?? lastMs - rej.back;
+        expect(smoother.update(quad, nowMs)).toEqual(previous);
+
+        expectSameFuture(smoother, twin, lastMs, suffix);
+      }),
+      { numRuns: 200 },
+    );
+  });
+
+  it('returns a non-finite input unfiltered and leaves the state unchanged', () => {
+    fc.assert(
+      fc.property(historyArb, nonFiniteQuadArb, anyNowMsArb, suffixArb, (history, bad, nowMs, suffix) => {
+        const smoother = new CornerSmoother(PARAMS);
+        const twin = new CornerSmoother(PARAMS);
+        const lastMs = play(smoother, history);
+        play(twin, history);
+
+        expect(smoother.update(bad, nowMs)).toBe(bad);
+
+        expectSameFuture(smoother, twin, lastMs, suffix);
+      }),
+      { numRuns: 200 },
+    );
+  });
+});
