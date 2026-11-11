@@ -182,9 +182,14 @@ export function validateQuad(q: Quad, minArea: number, minAspect: number): QuadC
   return { ok: true, quad: q };
 }
 
-/** Point_In_Quad_Test (10.4), double precision. False for zero or non-finite area. */
+/**
+ * Point_In_Quad_Test (10.4), double precision. False for zero or non-finite area. The winding
+ * sign comes from the diagonal cross product (twice the signed area, translation-invariant), not
+ * the shoelace sum, which cancels catastrophically for tiny quads far from the origin.
+ */
 export function pointInQuad(p: Vec2, q: Quad): boolean {
-  const area2 = signedArea2(q);
+  const [q0, q1, q2, q3] = q;
+  const area2 = (q2.x - q0.x) * (q3.y - q1.y) - (q2.y - q0.y) * (q3.x - q1.x);
   if (!Number.isFinite(area2) || area2 === 0) return false;
   const s = Math.sign(area2);
   for (let i = 0; i < 4; i++) {
@@ -211,13 +216,8 @@ export function pointInQuadGlslRef(p: Vec2, q: Quad, f: (v: number) => number = 
   // float pqCross(vec2 a, vec2 b, vec2 p) { return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x); }
   const pqCross = (a: Vec2, b: Vec2, c: Vec2): number =>
     f(f(f(b.x - a.x) * f(c.y - a.y)) - f(f(b.y - a.y) * f(c.x - a.x)));
-  // float area2 = (q0.x * q1.y - q1.x * q0.y) + (q1.x * q2.y - q2.x * q1.y)
-  //             + (q2.x * q3.y - q3.x * q2.y) + (q3.x * q0.y - q0.x * q3.y);
-  const t0 = f(f(q0.x * q1.y) - f(q1.x * q0.y));
-  const t1 = f(f(q1.x * q2.y) - f(q2.x * q1.y));
-  const t2 = f(f(q2.x * q3.y) - f(q3.x * q2.y));
-  const t3 = f(f(q3.x * q0.y) - f(q0.x * q3.y));
-  const area2 = f(f(f(t0 + t1) + t2) + t3);
+  // float area2 = (q2.x - q0.x) * (q3.y - q1.y) - (q2.y - q0.y) * (q3.x - q1.x);
+  const area2 = f(f(f(q2.x - q0.x) * f(q3.y - q1.y)) - f(f(q2.y - q0.y) * f(q3.x - q1.x)));
   // if (area2 == 0.0) return false;
   if (area2 === 0) return false;
   // float s = sign(area2);
@@ -235,8 +235,7 @@ export function pointInQuadGlslRef(p: Vec2, q: Quad, f: (v: number) => number = 
 export const POINT_IN_QUAD_GLSL_CANONICAL = `
 float pqCross(vec2 a, vec2 b, vec2 p) { return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x); }
 bool pointInQuad(vec2 p, vec2 q0, vec2 q1, vec2 q2, vec2 q3) {
-  float area2 = (q0.x * q1.y - q1.x * q0.y) + (q1.x * q2.y - q2.x * q1.y)
-              + (q2.x * q3.y - q3.x * q2.y) + (q3.x * q0.y - q0.x * q3.y);
+  float area2 = (q2.x - q0.x) * (q3.y - q1.y) - (q2.y - q0.y) * (q3.x - q1.x);
   if (area2 == 0.0) return false;
   float s = sign(area2);
   return s * pqCross(q0, q1, p) >= 0.0 && s * pqCross(q1, q2, p) >= 0.0
