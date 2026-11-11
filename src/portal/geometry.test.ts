@@ -1,7 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import type { Landmark } from '../inference/HandTracker.ts';
-import { extractCorners, INDEX_TIP, mirror, THUMB_TIP, type Vec2 } from './geometry.ts';
+import { extractCorners, fromGl, INDEX_TIP, mirror, THUMB_TIP, toGl, type Vec2 } from './geometry.ts';
 
 // ---------------------------------------------------------------------------
 // Shared arbitraries
@@ -116,6 +116,34 @@ describe('Property 6: mirror is an involution', () => {
         const back = mirror(mirror(p));
         expect(Math.abs(back.x - p.x)).toBeLessThanOrEqual(1e-12);
         expect(Math.abs(back.y - p.y)).toBeLessThanOrEqual(1e-12);
+      }),
+      RUNS,
+    );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Property 7
+// ---------------------------------------------------------------------------
+
+/** A canvas size from 1 x 1 to 4096 x 4096 pixels. */
+const canvasSize: fc.Arbitrary<{ w: number; h: number }> = fc.record({
+  w: fc.integer({ min: 1, max: 4096 }),
+  h: fc.integer({ min: 1, max: 4096 }),
+});
+
+describe('Property 7: Screen_Space and GL_Space round trip', () => {
+  // Feature: portal-gesture, Property 7: Screen_Space and GL_Space round trip
+  it('fromGl(toGl(p, size), size) equals p within 1e-6 and toGl(p) is (x * w, (1 - y) * h)', () => {
+    fc.assert(
+      fc.property(unitPoint, canvasSize, (p, size) => {
+        const gl = toGl(p, size);
+        expect(Math.abs(gl.x - p.x * size.w)).toBeLessThanOrEqual(1e-6);
+        expect(Math.abs(gl.y - (1 - p.y) * size.h)).toBeLessThanOrEqual(1e-6);
+
+        const back = fromGl(gl, size);
+        expect(Math.abs(back.x - p.x)).toBeLessThanOrEqual(1e-6);
+        expect(Math.abs(back.y - p.y)).toBeLessThanOrEqual(1e-6);
       }),
       RUNS,
     );
