@@ -7,6 +7,7 @@ import {
   INDEX_TIP,
   mirror,
   orderCorners,
+  signedArea2,
   THUMB_TIP,
   toGl,
   validateQuad,
@@ -352,5 +353,119 @@ describe('Property 9: corner ordering is confluent', () => {
       }),
       RUNS,
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Property 10
+// ---------------------------------------------------------------------------
+
+/** Cross product of (b - a) and (c - b): the turn at b. */
+function turn(a: Vec2, b: Vec2, c: Vec2): number {
+  return (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
+}
+
+/** Orientation of c relative to segment a→b. */
+function orient(a: Vec2, b: Vec2, c: Vec2): number {
+  return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+}
+
+/** True when closed segments p1p2 and p3p4 touch or cross. */
+function segmentsIntersect(p1: Vec2, p2: Vec2, p3: Vec2, p4: Vec2): boolean {
+  const d1 = orient(p3, p4, p1);
+  const d2 = orient(p3, p4, p2);
+  const d3 = orient(p1, p2, p3);
+  const d4 = orient(p1, p2, p4);
+  return Math.sign(d1) * Math.sign(d2) <= 0 && Math.sign(d3) * Math.sign(d4) <= 0;
+}
+
+/** True when every triple of the points is clearly non-collinear (sine of the angle ≥ 1e-3). */
+function noNearCollinearTriple(pts: readonly Vec2[]): boolean {
+  for (let i = 0; i < 4; i++) {
+    for (let j = 0; j < 4; j++) {
+      if (j === i) continue;
+      for (let k = j + 1; k < 4; k++) {
+        if (k === i) continue;
+        const a = pts[i];
+        const u = { x: pts[j].x - a.x, y: pts[j].y - a.y };
+        const v = { x: pts[k].x - a.x, y: pts[k].y - a.y };
+        const lu = Math.hypot(u.x, u.y);
+        const lv = Math.hypot(v.x, v.y);
+        if (!(lu > 1e-6 && lv > 1e-6)) return false;
+        if (Math.abs(u.x * v.y - u.y * v.x) / (lu * lv) < 1e-3) return false;
+      }
+    }
+  }
+  return true;
+}
+
+/**
+ * Convex quads per the design: four sorted random angles on a randomly scaled, rotated and
+ * translated ellipse, near-collinear triples rejected, then shuffled into random input order.
+ */
+const convexQuad: fc.Arbitrary<Vec2[]> = fc
+  .record({
+    // Angles and radii come from integers: fc.double clusters at the range ends and near 0,
+    // which would make almost every sample a near-collinear reject.
+    ticks: fc.uniqueArray(fc.integer({ min: 0, max: 35_999 }), { minLength: 4, maxLength: 4 }),
+    rxT: fc.integer({ min: 2, max: 200 }),
+    ryT: fc.integer({ min: 2, max: 200 }),
+    rotT: fc.integer({ min: 0, max: 35_999 }),
+    cx: fc.double({ min: -1, max: 2, noNaN: true }),
+    cy: fc.double({ min: -1, max: 2, noNaN: true }),
+  })
+  .map(({ ticks, rxT, ryT, rotT, cx, cy }) => {
+    const toRad = (t: number): number => (t / 36_000) * 2 * Math.PI;
+    const angles = ticks.map(toRad);
+    const rx = rxT / 100;
+    const ry = ryT / 100;
+    const rot = toRad(rotT);
+    const cr = Math.cos(rot);
+    const sr = Math.sin(rot);
+    return [...angles]
+      .sort((a, b) => a - b)
+      .map((t) => {
+        const ex = rx * Math.cos(t);
+        const ey = ry * Math.sin(t);
+        return { x: cx + ex * cr - ey * sr, y: cy + ex * sr + ey * cr };
+      });
+  })
+  .filter(noNearCollinearTriple)
+  .chain((pts) => fc.constantFrom(...PERMS_4).map((perm) => perm.map((i) => pts[i])));
+
+describe('Property 10: convex input gives a clockwise simple quad starting at the top', () => {
+  // Feature: portal-gesture, Property 10: Convex input gives a clockwise simple quad starting at the top
+  it('returns a positive-area, all-right-turn, simple quad whose first point has the smallest y then x', () => {
+    fc.assert(
+      fc.property(convexQuad, (pts) => {
+        const q = orderCorners(pts);
+
+        // 6.1: strictly positive shoelace sum (clockwise on screen, y down).
+        expect(signedArea2(q)).toBeGreaterThan(0);
+
+        // 6.2: all four consecutive edge cross products strictly positive.
+        for (let i = 0; i < 4; i++) {
+          expect(turn(q[i], q[(i + 1) % 4], q[(i + 2) % 4])).toBeGreaterThan(0);
+        }
+
+        // 6.2: opposite edges do not intersect.
+        expect(segmentsIntersect(q[0], q[1], q[2], q[3])).toBe(false);
+        expect(segmentsIntersect(q[1], q[2], q[3], q[0])).toBe(false);
+
+        // 6.1: first point has the smallest y, ties by smallest x.
+        let first = pts[0];
+        for (const p of pts) if (p.y < first.y || (p.y === first.y && p.x < first.x)) first = p;
+        expect(q[0]).toBe(first);
+      }),
+      RUNS,
+    );
+  });
+
+  it('orders a unit square given in scrambled order as TL, TR, BR, BL', () => {
+    const tl = { x: 0, y: 0 };
+    const tr = { x: 1, y: 0 };
+    const br = { x: 1, y: 1 };
+    const bl = { x: 0, y: 1 };
+    expect(orderCorners([br, tl, bl, tr])).toEqual([tl, tr, br, bl]);
   });
 });
