@@ -12,6 +12,7 @@ import halftoneSrc from '../shaders/halftone.glsl?raw';
 import lumStatsFrag from '../shaders/lumstats.frag.glsl?raw';
 import figureFrag from '../shaders/comic_figure.frag.glsl?raw';
 import { blur9Sigma, halftoneCellPx } from './comicMath.ts';
+import { hairZone } from './hairZone.ts';
 import { DEFAULT_LUM_RANGE, lumRangeFromSamples, smoothRange, type LumRange } from './lumStats.ts';
 import type { FrameState, RenderPass } from './Pass.ts';
 import { LIGHT_DIR } from './SpiderMaskPass.ts';
@@ -182,6 +183,15 @@ export class ComicFigurePass implements RenderPass {
     p.setFloat('uInk', SPIDER_VEC3.ink);
     p.setFloat('uNavy', SPIDER_VEC3.navy);
     p.setFloat('uPaper', SPIDER_VEC3.paper);
+    // Head zone (hair, ears beside the mask) -> background; the mask covers the face.
+    const zone = frame.face.valid && frame.hasSegmenter ? hairZone(frame.face.landmarks, ow / oh) : null;
+    p.setInt('uZoneOn', zone ? 1 : 0);
+    if (zone) {
+      p.setFloat('uZoneCenter', zone.center);
+      p.setFloat('uZoneU', zone.u);
+      p.setFloat('uZoneV', zone.v);
+      p.setFloat('uZoneCut', zone.cut);
+    }
     this.quad.draw();
     for (let unit = 2; unit >= 0; unit--) {
       gl.activeTexture(gl.TEXTURE0 + unit);

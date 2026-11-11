@@ -28,6 +28,14 @@ uniform int uHasSegmenter;
 uniform vec3 uInk;
 uniform vec3 uNavy;
 uniform vec3 uPaper;
+// Head zone (hairZone.ts): person pixels inside it become background (hair,
+// ears beside the Spider-Man mask). p = (uv.x * aspect, 1 - uv.y), d = p - centre,
+// q = (dot(d, U), dot(d, V)); inside: |q| < 1 and q.y > cut.
+uniform int uZoneOn;
+uniform vec2 uZoneCenter;
+uniform vec2 uZoneU;
+uniform vec2 uZoneV;
+uniform float uZoneCut;
 in vec2 vUv;
 out vec4 outColor;
 
@@ -113,6 +121,14 @@ void main() {
   float gLen = length(grad);
   float sd = gLen > 1e-4 ? (m - 0.5) / gLen : (m > 0.5 ? 1e3 : -1e3);
   float cover = clamp(0.5 + sd, 0.0, 1.0);
+  if (uZoneOn != 0) {
+    vec2 d = vec2(uv.x * aspect, 1.0 - uv.y) - uZoneCenter;
+    vec2 q = vec2(dot(d, uZoneU), dot(d, uZoneV));
+    float r = length(q);
+    float inEll = 1.0 - smoothstep(1.0 - fwidth(r), 1.0 + fwidth(r), r);
+    float aboveCut = smoothstep(uZoneCut - fwidth(q.y), uZoneCut + fwidth(q.y), q.y);
+    cover *= 1.0 - inEll * aboveCut;
+  }
   if (cover <= 0.0) {
     outColor = vec4(0.0);
     return;
