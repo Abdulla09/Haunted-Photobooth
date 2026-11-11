@@ -12,7 +12,7 @@ const ICON_SVG =
   '</svg>';
 
 /**
- * Icon-only round button that turns the Monster_Mode background effect on or
+ * Icon-only round button that turns the comic background effect on or
  * off (HTML outside the Output_Canvas, so it is never recorded).
  */
 export class BackgroundToggle {

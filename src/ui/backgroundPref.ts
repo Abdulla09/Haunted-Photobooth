@@ -1,4 +1,4 @@
-/** localStorage key for the Monster_Mode background effect choice. */
+/** localStorage key for the comic background effect choice. */
 export const BG_EFFECT_KEY = 'haunted-photobooth.backgroundEffect';
 
 type ReadStore = Pick<Storage, 'getItem'>;
