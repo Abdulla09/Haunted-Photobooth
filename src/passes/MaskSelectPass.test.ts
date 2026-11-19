@@ -3,6 +3,7 @@ import { MASK_IDS, type MaskId } from '../app/sceneOptions.ts';
 import type { GlContext } from '../gl/GlContext.ts';
 import { maskFor, MaskSelectPass, type MaskPass } from './MaskSelectPass.ts';
 import type { FrameState } from './Pass.ts';
+import { MummyPass } from './MummyPass.ts';
 import { defaultPasses } from './Pipeline.ts';
 import { PlaguePass } from './PlaguePass.ts';
 import { PumpkinPass } from './PumpkinPass.ts';
@@ -58,11 +59,11 @@ describe('MaskSelectPass', () => {
     expect(() => new MaskSelectPass({ pumpkin: spy('pumpkin', []) }, 'skull')).toThrow();
     expect(maskFor({}, 'skull', 'skull')).toBeUndefined();
   });
-  it('the default pipeline registers the skull, the pumpkin and the plague doctor; the mummy falls back to the skull', () => {
+  it('the default pipeline registers all four masks', () => {
     const mask = defaultPasses().mask as MaskSelectPass;
     expect(mask.passFor('skull')).toBeInstanceOf(SkullPass);
     expect(mask.passFor('pumpkin')).toBeInstanceOf(PumpkinPass);
     expect(mask.passFor('plague')).toBeInstanceOf(PlaguePass);
-    expect(mask.passFor('mummy')).toBe(mask.passFor('skull'));
+    expect(mask.passFor('mummy')).toBeInstanceOf(MummyPass);
   });
 });

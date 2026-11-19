@@ -5,6 +5,7 @@ import { ComicFigurePass } from './ComicFigurePass.ts';
 import { ComicGradePass } from './ComicGradePass.ts';
 import { FeedPass } from './FeedPass.ts';
 import { MaskSelectPass } from './MaskSelectPass.ts';
+import { MummyPass } from './MummyPass.ts';
 import type { FrameState, RenderPass } from './Pass.ts';
 import { PlaguePass } from './PlaguePass.ts';
 import { PortalCompositePass } from './PortalCompositePass.ts';
@@ -33,14 +34,14 @@ export function defaultPasses(): PipelinePasses {
     // The selected head mask on the tracked face (needs a tracked face). Skull =
     // 3D skull + cervical spine, jaw following the mouth.
     // Pumpkin = carved jack-o'-lantern with a candle inside. Plague = beaked
-    // plague doctor mask in a leather hood.
-    // TODO(masks step): register the mummy pass here; until then it falls
-    // back to the skull.
+    // plague doctor mask in a leather hood. Mummy = bandaged head wrap whose
+    // front follows the live face landmarks.
     mask: new MaskSelectPass(
       {
         skull: new SkullPass((f) => f.targets.monster),
         pumpkin: new PumpkinPass((f) => f.targets.monster),
         plague: new PlaguePass((f) => f.targets.monster),
+        mummy: new MummyPass((f) => f.targets.monster),
       },
       'skull',
     ),

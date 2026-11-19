@@ -8,4 +8,11 @@ src/passes/maskFit.ts (CANONICAL_ANCHORS): landmark coordinates from the MediaPi
 Copyright 2020 The MediaPipe Authors, licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0).
 Source: https://github.com/google-ai-edge/mediapipe/blob/master/mediapipe/modules/face_geometry/data/canonical_face_model.obj
 
+public/models/mummy.bin, public/models/mummy.json (scripts/build-procedural-mummy.mjs): the head wrap's front is
+built from the MediaPipe canonical face mesh (the 468 canonical vertex positions and the face mesh triangulation,
+read by scripts/lib/canonical-face.mjs from the geometry metadata inside public/models/face_landmarker.task);
+mummy.json stores those 468 canonical landmark positions. Copyright 2020 The MediaPipe Authors, licensed under
+the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). The rest of the geometry, the
+bandage strips and the shading are original procedural work for this project.
+
 public/models/*.task, public/models/selfie_segmenter.tflite and the MediaPipe WASM: MediaPipe (Apache-2.0).

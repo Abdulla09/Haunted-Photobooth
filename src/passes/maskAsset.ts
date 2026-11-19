@@ -45,12 +45,40 @@ export const PLAGUE_ASSET_URL: MaskAssetUrl = {
   bin: '/models/plague.bin',
 };
 
+/**
+ * Procedural mummy head wrap (scripts/build-procedural-mummy.mjs), same
+ * layout plus a binding block, modelled in canonical face space (its front
+ * is the MediaPipe canonical face surface offset outward): parts wrap (the
+ * bandaged head), loose (hanging bandage ends); uv.y = lip side on the wrap
+ * (1 above the mouth line, 0 below, 0.5 elsewhere), along the ribbon on the
+ * loose ends (uv.x = across). header.binding: per vertex 4 Uint16 landmark
+ * indices + 4 Unorm16 weights into header.rest (468 mirrored canonical
+ * landmarks, model cm).
+ */
+export const MUMMY_ASSET_URL: MaskAssetUrl = {
+  header: '/models/mummy.json',
+  bin: '/models/mummy.bin',
+};
+
 interface Range {
   byteOffset: number;
   byteLength: number;
 }
 
-export type MaskPartName = 'cranium' | 'mandible' | 'teethUpper' | 'teethLower' | 'spine' | 'shell' | 'interior' | 'stem' | 'leather' | 'brass' | 'glass';
+export type MaskPartName =
+  | 'cranium'
+  | 'mandible'
+  | 'teethUpper'
+  | 'teethLower'
+  | 'spine'
+  | 'shell'
+  | 'interior'
+  | 'stem'
+  | 'leather'
+  | 'brass'
+  | 'glass'
+  | 'wrap'
+  | 'loose';
 
 export interface MaskPart {
   name: MaskPartName;
@@ -75,6 +103,34 @@ export interface MaskAssetHeader {
   spine?: { top: [number, number, number]; bottom: [number, number, number] };
   /** Pumpkin: candle position inside the hollow, model cm. */
   candle?: [number, number, number];
+  /** Mummy: per-vertex landmark binding (Uint16 joints x4, Unorm16 weights x4). */
+  binding?: { joints: Range; weights: Range };
+  /** Mummy: rest landmarks, 468 * 3 model cm (mirrored canonical). */
+  rest?: number[];
+}
+
+export interface MummyBinding {
+  joints: Uint16Array;
+  /** Unorm16, 4 per vertex. */
+  weights: Uint16Array;
+  rest: Float32Array;
+}
+
+/** The mummy's landmark binding from a parsed asset's header and binary. Throws on any mismatch. */
+export function parseMummyBinding(header: MaskAssetHeader, bin: ArrayBuffer, landmarkCount = 468): MummyBinding {
+  const b = header.binding;
+  const n = header.vertexCount;
+  if (!b || !Array.isArray(header.rest) || header.rest.length !== landmarkCount * 3) throw new Error('mummy: no binding');
+  const view = (r: Range): Uint16Array => {
+    if (r.byteLength !== n * 8 || r.byteOffset % 2 !== 0 || r.byteOffset + r.byteLength > bin.byteLength) throw new Error('mummy: bad binding layout');
+    return new Uint16Array(bin, r.byteOffset, n * 4);
+  };
+  const joints = view(b.joints);
+  const weights = view(b.weights);
+  for (let i = 0; i < joints.length; i++) if (joints[i] >= landmarkCount) throw new Error('mummy: joint out of range');
+  const rest = Float32Array.from(header.rest);
+  if (!rest.every(Number.isFinite)) throw new Error('mummy: non-finite rest landmark');
+  return { joints, weights, rest };
 }
 
 export interface MaskAsset {
@@ -84,6 +140,8 @@ export interface MaskAsset {
   /** Unorm16 per-vertex data: x = ambient openness, y = recess depth. */
   uvs: Uint16Array;
   indices: Uint16Array;
+  /** The whole binary (for extra blocks such as the mummy binding). */
+  bin: ArrayBuffer;
 }
 
 /** Validates the header against the binary and returns typed views. Throws on any mismatch. */
@@ -109,7 +167,7 @@ export function parseMaskAsset(header: MaskAssetHeader, bin: ArrayBuffer): MaskA
     }
     if (!(p.color?.length === 3 && p.color.every((c) => c >= 0 && c <= 1))) throw new Error('skull: bad part colour');
   }
-  return { header, positions, normals, uvs, indices };
+  return { header, positions, normals, uvs, indices, bin };
 }
 
 /** Fetches and parses the skull asset (same-origin). */
