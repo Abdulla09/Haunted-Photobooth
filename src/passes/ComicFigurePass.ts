@@ -190,12 +190,15 @@ export class ComicFigurePass implements RenderPass {
     if (head) {
       p.setFloat('uHeadCenter', head.center);
       p.setFloat('uHeadE', head.e);
+      p.setFloat('uChinA', head.chinA);
+      p.setFloat('uChinB', head.chinB);
     }
     p.setInt('uNeckOn', neck ? 1 : 0);
     if (neck) {
       p.setFloat('uNeckA', neck.a);
       p.setFloat('uNeckB', neck.b);
       p.setFloat('uNeckR', [neck.ra, neck.rb]);
+      p.setFloat('uNeckFeather', neck.feather);
     }
     this.quad.draw();
     for (let unit = 2; unit >= 0; unit--) {

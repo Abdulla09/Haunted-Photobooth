@@ -11,7 +11,9 @@ precision highp float;
 //     head pops;
 //   - a fine 45-degree halftone (darker dots) in the midtone band;
 //   - thin black ink lines on luminance edges (full-res Sobel) and a 1.5 px
-//     ink outline on the silhouette.
+//     ink outline on the silhouette;
+//   - the head zone (see the uniforms) hidden, the ink suppressed right
+//     outside it, and thin leftover strips (hair) removed.
 // uv: x right, y up. halftone.glsl is inserted after the header.
 
 uniform sampler2D uVideo;     // camera, top-row-first, unmirrored
@@ -31,15 +33,20 @@ uniform vec3 uPaper;
 // Head zone (headZone.ts): person pixels inside it become background (hair,
 // ears, the back of the head, the neck). Zone space p = (uv * 2 - 1) * (aspect, 1).
 // Head: the projected head ellipsoid, inside when d^T E d < 1, d = p - centre,
-// E = (exx, exy, eyy). Neck: a cylinder from A (round top) to B (flat bottom),
-// radius R.x at A, R.y at B.
+// E = (exx, exy, eyy); hard (everything hidden) above the chin line ChinA,
+// skin-aware below ChinB. A skin-aware band runs just outside the ellipse.
+// Neck: a skin-aware tapered capsule from A (top) to B (bottom), radius R.x
+// at A, R.y at B, fading over Feather at the sides and out toward B.
 uniform int uHeadOn;
 uniform vec2 uHeadCenter;
 uniform vec3 uHeadE;
+uniform vec2 uChinA;
+uniform vec2 uChinB;
 uniform int uNeckOn;
 uniform vec2 uNeckA;
 uniform vec2 uNeckB;
 uniform vec2 uNeckR;
+uniform float uNeckFeather;
 in vec2 vUv;
 out vec4 outColor;
 
@@ -55,12 +62,37 @@ const float HT_TONE = 0.72;               // paper share of the midtone screen
 const vec2  EDGE = vec2(0.16, 0.3);       // Sobel magnitude (normalized) -> ink
 const float EDGE_ALPHA = 0.9;
 const float OUTLINE_PX = 1.5;
+// Head zone (keep in sync with HEAD_ZONE in headZone.ts).
+const vec2  HEAD_BAND = vec2(1.06, 1.18);  // skin-aware band outside the head ellipse, ellipse radii
+const float NECK_FADE_START = 0.55;       // neck capsule fades out from here to its bottom (axis fraction)
+const vec2  NECK_SHADOW = vec2(0.35, 0.6); // dark pixels count as skin above this (axis fraction)
+// Pixel sizes below are at 720 output rows (scaled with the height).
+const float SKIN_INSET_PX = 3.0;          // second skin sample, inward from the silhouette
+const vec2  SLIVER_PX = vec2(5.0, 11.0);  // person strips thinner than this outside the hard zone vanish
+const vec2  INK_GAP_PX = vec2(2.0, 8.0);  // no ink this close outside the hard zone
+// Skin tone (keep in sync with SKIN_TONE in skinTone.ts): BT.601 full-range chroma box, 8-bit units.
+const vec2  SKIN_CB = vec2(77.0, 127.0);
+const vec2  SKIN_CR = vec2(133.0, 173.0);
+const float SKIN_SOFT = 6.0;
+const vec2  SKIN_SHADOW = vec2(0.16, 0.28); // luminance: fully shadow below .x, none above .y
 
 vec2 videoUv(vec2 uv) { return vec2(1.0 - uv.x, 1.0 - uv.y); }
 vec3 videoAt(vec2 uv) { return texture(uVideo, videoUv(uv)).rgb; }
 float lumaOf(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 float maskRaw(vec2 uv) { return texture(uMask, videoUv(uv)).r; }
 float maskSoft(vec2 uv) { return texture(uMaskBlur, videoUv(uv)).r; }
+
+float boxStep(float v, vec2 r, float soft) {
+  return smoothstep(r.x - 0.5 * soft, r.x + 0.5 * soft, v) * (1.0 - smoothstep(r.y - 0.5 * soft, r.y + 0.5 * soft, v));
+}
+// skinTone.ts skinScore / shadowScore.
+float skinScore(vec3 c) {
+  vec3 s = c * 255.0;
+  float cb = 128.0 - 0.168736 * s.r - 0.331264 * s.g + 0.5 * s.b;
+  float cr = 128.0 + 0.5 * s.r - 0.418688 * s.g - 0.081312 * s.b;
+  return boxStep(cb, SKIN_CB, SKIN_SOFT) * boxStep(cr, SKIN_CR, SKIN_SOFT);
+}
+float shadowScore(vec3 c) { return 1.0 - smoothstep(SKIN_SHADOW.x, SKIN_SHADOW.y, lumaOf(c)); }
 
 float band(float y, float t) {
   float aa = max(fwidth(y) * 0.6, 2e-3);
@@ -110,10 +142,10 @@ void main() {
   float gx = (tr + 2.0 * mr + br) - (tl + 2.0 * ml + bl);
   float gy = (tl + 2.0 * tc + tr) - (bl + 2.0 * bc + br);
   float edge = length(vec2(gx, gy)) / (4.0 * span);
-  col = mix(col, uInk, EDGE_ALPHA * smoothstep(EDGE.x, EDGE.y, edge));
+  float inkEdge = EDGE_ALPHA * smoothstep(EDGE.x, EDGE.y, edge);
 
   if (!seg) {
-    outColor = vec4(col, 1.0);
+    outColor = vec4(mix(col, uInk, inkEdge), 1.0);
     return;
   }
 
@@ -125,29 +157,52 @@ void main() {
   float gLen = length(grad);
   float sd = gLen > 1e-4 ? (m - 0.5) / gLen : (m > 0.5 ? 1e3 : -1e3);
   float cover = clamp(0.5 + sd, 0.0, 1.0);
+
+  // Head zone weights (headZone.ts zoneWeights): hard = hide everything,
+  // soft = hide skin, shadowR = dark pixels count as skin.
   vec2 zp = (uv * 2.0 - 1.0) * vec2(aspect, 1.0);
-  float zone = 0.0;
+  float pxScale = uResolution.y / 720.0;
+  float hard = 0.0, soft = 0.0, shadowR = 0.0;
+  float dzPx = 1e3; // output px outside the hard zone (< 0 inside)
   if (uHeadOn != 0) {
     vec2 d = zp - uHeadCenter;
-    float r = sqrt(max(uHeadE.x * d.x * d.x + 2.0 * uHeadE.y * d.x * d.y + uHeadE.z * d.y * d.y, 0.0));
-    float aa = fwidth(r);
-    zone = 1.0 - smoothstep(1.0 - aa, 1.0 + aa, r);
+    float r = sqrt(max(uHeadE.x * d.x * d.x + 2.0 * uHeadE.y * d.x * d.y + uHeadE.z * d.y * d.y, 1e-12));
+    float gr = max(length(vec2(dFdx(r), dFdy(r))), 1e-6);
+    float inside = 1.0 - smoothstep(-0.5, 0.5, (r - 1.0) / gr);
+    vec2 cab = uChinB - uChinA;
+    float s = clamp(dot(zp - uChinA, cab) / max(dot(cab, cab), 1e-12), 0.0, 1.0);
+    hard = inside * (1.0 - s);
+    soft = 1.0 - smoothstep(HEAD_BAND.x, HEAD_BAND.y, r);
+    shadowR = inside * s;
+    dzPx = (r - 1.0) / gr + s * 1e3;
   }
   if (uNeckOn != 0) {
     vec2 ab = uNeckB - uNeckA;
-    float len = max(length(ab), 1e-6);
-    float t = dot(zp - uNeckA, ab) / (len * len);
-    float tc = max(t, 0.0);
-    float sdSide = mix(uNeckR.x, uNeckR.y, min(tc, 1.0)) - length(zp - (uNeckA + ab * min(tc, 1.0)));
-    float sd = min(sdSide, (1.0 - t) * len); // + inside, zone units
-    float aa = fwidth(sd);
-    zone = max(zone, smoothstep(-aa, aa, sd));
+    float tn = dot(zp - uNeckA, ab) / max(dot(ab, ab), 1e-12);
+    float ta = clamp(tn, 0.0, 1.0);
+    float sdN = mix(uNeckR.x, uNeckR.y, ta) - length(zp - (uNeckA + ab * ta)); // + inside, zone units
+    float w = smoothstep(0.0, uNeckFeather, sdN) * (1.0 - smoothstep(NECK_FADE_START, 1.0, tn));
+    soft = max(soft, w);
+    shadowR = max(shadowR, w * (1.0 - smoothstep(NECK_SHADOW.x, NECK_SHADOW.y, tn)));
+  }
+  float zone = hard;
+  if (soft > 0.0) {
+    // Skin test on the pixel and a few px inward (the silhouette's edge pixels mix in the room).
+    vec2 inward = gLen > 1e-4 ? grad / gLen : vec2(0.0);
+    vec3 cIn = videoAt(uv + inward * SKIN_INSET_PX * pxScale * uTexel);
+    float skin = max(max(skinScore(c), skinScore(cIn)), shadowR * min(shadowScore(c), shadowScore(cIn)));
+    zone = max(zone, soft * smoothstep(0.3, 0.7, skin));
   }
   cover *= 1.0 - zone;
+  // Slivers left between the hard zone and the silhouette (hair just outside
+  // the head ellipse) vanish, and no ink is drawn right outside the hard zone.
+  cover *= smoothstep(SLIVER_PX.x, SLIVER_PX.y, (dzPx + max(sd, 0.0)) / pxScale);
   if (cover <= 0.0) {
     outColor = vec4(0.0);
     return;
   }
-  col = mix(col, uInk, clamp(OUTLINE_PX + 0.5 - sd, 0.0, 1.0));
+  float inkKeep = smoothstep(INK_GAP_PX.x, INK_GAP_PX.y, dzPx / pxScale);
+  col = mix(col, uInk, inkEdge * inkKeep);
+  col = mix(col, uInk, clamp(OUTLINE_PX + 0.5 - sd, 0.0, 1.0) * inkKeep);
   outColor = vec4(col * cover, cover);
 }

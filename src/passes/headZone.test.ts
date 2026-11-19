@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HEAD_ZONE, headZone, inHeadZone, projectCam, projectCanonical, projectEllipsoid, transformPoint, type Vec3 } from './headZone.ts';
+import { HEAD_ZONE, headZone, inHardZone, inSkinZone, neckWeight, projectCam, projectCanonical, projectEllipsoid, transformPoint, ZONE_F, type Vec3 } from './headZone.ts';
 
 const DEG = Math.PI / 180;
 
@@ -46,18 +46,25 @@ describe('headZone', () => {
       const z = headZone(m)!;
       expect(z.head).not.toBeNull();
       expect(z.neck).not.toBeNull();
-      const inside = (p: Vec3): boolean => inHeadZone(z, ...at(m, p));
-      expect(inside([0, 11, 0])).toBe(true); // hair above the forehead
-      expect(inside([0, 3, -13])).toBe(true); // back of the head
-      expect(inside([7.5, 2, -4])).toBe(true); // ear / side hair
-      expect(inside([-7.5, 2, -4])).toBe(true);
-      expect(inside([0, -13, -4])).toBe(true); // neck below the chin
-      expect(inside([0, -13, 1])).toBe(true); // throat
-      expect(inside([18, -24, -4])).toBe(false); // shoulders
-      expect(inside([-18, -24, -4])).toBe(false);
-      expect(inside([0, -30, -2])).toBe(false); // chest below the collar
-      expect(inside([34, 2, 0])).toBe(false); // a hand two head widths out
-      expect(inside([-34, 2, 0])).toBe(false);
+      const hard = (p: Vec3): boolean => inHardZone(z, ...at(m, p));
+      const skin = (p: Vec3): boolean => inSkinZone(z, ...at(m, p));
+      expect(hard([0, 11, 0])).toBe(true); // hair above the forehead
+      expect(hard([0, 3, -13])).toBe(true); // back of the head
+      for (const sx of [1, -1]) {
+        expect(hard([sx * 7.5, 2, -4])).toBe(true); // side hair
+        expect(hard([sx * 8, 0, -4])).toBe(true); // ear
+        expect(hard([sx * 8.5, 1, -5])).toBe(true); // ear rim
+        expect(skin([sx * 12.5, 0, -5])).toBe(true); // an ear sticking out: the skin-aware band
+      }
+      // Below the chin only skin is hidden (the shirt and collar stay).
+      expect(hard([0, -13, -4])).toBe(false);
+      expect(skin([0, -13, -4])).toBe(true); // neck below the chin
+      expect(skin([0, -13, 1])).toBe(true); // throat
+      expect(skin([18, -24, -4])).toBe(false); // shoulders
+      expect(skin([-18, -24, -4])).toBe(false);
+      expect(skin([0, -30, -2])).toBe(false); // chest below the collar
+      expect(skin([34, 2, 0])).toBe(false); // a hand two head widths out
+      expect(skin([-34, 2, 0])).toBe(false);
     });
   }
 
@@ -68,9 +75,34 @@ describe('headZone', () => {
       // Camera-space head centre +- 9 cm sideways (the head's full breadth, wherever the face points).
       const c = transformPoint(m, HEAD_ZONE.center);
       for (const dx of [-9, 9]) {
-        expect(inHeadZone(z, ...projectCam([c[0] + dx, c[1], c[2]])!)).toBe(true);
+        expect(inHardZone(z, ...projectCam([c[0] + dx, c[1], c[2]])!)).toBe(true);
       }
     }
+  });
+
+  it('tapers the neck: narrow under the jaw, flaring toward the collar, fading out at the bottom and the sides', () => {
+    const m = faceMatrix(0, 0, [0, 0, -55]);
+    const n = headZone(m)!.neck!;
+    expect(n.ra).toBeLessThan(n.rb);
+    // Top radius ~5.25 cm at the top's depth.
+    const top = transformPoint(m, HEAD_ZONE.neckTop);
+    const cm = (ZONE_F * HEAD_ZONE.neckRadiusTop) / -top[2];
+    expect(n.ra).toBeCloseTo(cm, 9);
+    const ax = (t: number): [number, number] => [n.a[0] + (n.b[0] - n.a[0]) * t, n.a[1] + (n.b[1] - n.a[1]) * t];
+    // Full on the axis in the upper half, fading toward the bottom, zero at and below it (no flat edge).
+    expect(neckWeight(n, ...ax(0.3)).w).toBe(1);
+    const w = [0.6, 0.75, 0.9, 1].map((t) => neckWeight(n, ...ax(t)).w);
+    for (let i = 1; i < w.length; i++) expect(w[i]).toBeLessThan(w[i - 1]);
+    expect(w[3]).toBe(0);
+    expect(neckWeight(n, ...ax(1.1)).w).toBe(0);
+    // Sideways: full well inside, fading within the feather, zero outside the radius.
+    const [x, y] = ax(0.3);
+    const r = n.ra + (n.rb - n.ra) * 0.3;
+    expect(neckWeight(n, x + r - 2 * n.feather, y).w).toBe(1);
+    const edge = neckWeight(n, x + r - 0.5 * n.feather, y).w;
+    expect(edge).toBeGreaterThan(0);
+    expect(edge).toBeLessThan(1);
+    expect(neckWeight(n, x + r + 1e-6, y).w).toBe(0);
   });
 
   it("keeps the neck's bottom in place under yaw, the top follows the head", () => {

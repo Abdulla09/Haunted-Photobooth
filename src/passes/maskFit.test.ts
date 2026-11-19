@@ -102,8 +102,13 @@ describe('skull fit on the real asset', () => {
 });
 
 describe('jaw', () => {
-  it('jawAngle clamps jawOpen to 0..1 of the maximum', () => {
+  it('jawAngle: closed in the deadzone, linear above it, capped at the maximum', () => {
     expect(jawAngle(0)).toBe(0);
+    expect(jawAngle(MASK_FIT.jawDeadzone)).toBe(0);
+    expect(jawAngle(0.05)).toBe(0);
+    expect(jawAngle(MASK_FIT.jawFull)).toBeCloseTo(MASK_FIT.jawMaxRad, 12);
+    const mid = (MASK_FIT.jawDeadzone + MASK_FIT.jawFull) / 2;
+    expect(jawAngle(mid)).toBeCloseTo(MASK_FIT.jawMaxRad / 2, 12);
     expect(jawAngle(1)).toBeCloseTo(MASK_FIT.jawMaxRad, 12);
     expect(jawAngle(2)).toBeCloseTo(MASK_FIT.jawMaxRad, 12);
     expect(jawAngle(-1)).toBe(0);

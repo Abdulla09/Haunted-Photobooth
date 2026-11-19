@@ -72,6 +72,10 @@ export const MASK_FIT = {
   offset: [0, 0, 0] as V3,
   /** Mandible rotation about the hinge axis at jawOpen = 1, radians (opening: chin down and back). */
   jawMaxRad: (22 * Math.PI) / 180,
+  /** jawOpen at or below this stays closed (MediaPipe reports ~0.02-0.1 for a closed mouth). */
+  jawDeadzone: 0.08,
+  /** jawOpen at or above this is fully open. */
+  jawFull: 0.85,
 };
 
 /** Where a skull anchor should land in canonical space (before inflation). */
@@ -218,9 +222,11 @@ export function fitPoint(m: ArrayLike<number>, p: V3): [number, number, number] 
   return [0, 1, 2].map((r) => m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r]) as [number, number, number];
 }
 
-/** Mandible angle for a jawOpen score (clamped 0..1; non-finite = closed). */
+/** Mandible angle for a jawOpen score: 0 up to the deadzone, linear to jawMaxRad at jawFull, capped there; non-finite = closed. */
 export function jawAngle(jawOpen: number, fit = MASK_FIT): number {
-  return Number.isFinite(jawOpen) ? Math.min(Math.max(jawOpen, 0), 1) * fit.jawMaxRad : 0;
+  if (!Number.isFinite(jawOpen)) return 0;
+  const k = (jawOpen - fit.jawDeadzone) / (fit.jawFull - fit.jawDeadzone);
+  return Math.min(Math.max(k, 0), 1) * fit.jawMaxRad;
 }
 
 /**

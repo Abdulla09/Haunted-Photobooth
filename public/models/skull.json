@@ -2,33 +2,33 @@
  "version": 2,
  "units": "cm",
  "note": "Original procedural skull (SDF + surface nets, scripts/build-procedural-skull.mjs), +Y up, +Z front. No texture: uv.x = ambient openness 0..1 (0 = occluded crevice), uv.y = recess depth below the outer envelope / 4 cm (orbits, nasal cavity). jawHinge = midpoint of the condyle centres (jaw rotation axis is x through it).",
- "vertexCount": 29557,
- "indexCount": 176076,
+ "vertexCount": 30964,
+ "indexCount": 184173,
  "indexType": "uint16",
  "uvType": "unorm16",
  "layout": {
   "positions": {
    "byteOffset": 0,
-   "byteLength": 354684
+   "byteLength": 371568
   },
   "normals": {
-   "byteOffset": 354684,
-   "byteLength": 354684
+   "byteOffset": 371568,
+   "byteLength": 371568
   },
   "uvs": {
-   "byteOffset": 709368,
-   "byteLength": 118228
+   "byteOffset": 743136,
+   "byteLength": 123856
   },
   "indices": {
-   "byteOffset": 827596,
-   "byteLength": 352152
+   "byteOffset": 866992,
+   "byteLength": 368346
   }
  },
  "parts": [
   {
    "name": "cranium",
    "firstIndex": 0,
-   "indexCount": 103764,
+   "indexCount": 103932,
    "textured": false,
    "color": [
     0.89,
@@ -38,8 +38,8 @@
   },
   {
    "name": "mandible",
-   "firstIndex": 103764,
-   "indexCount": 36384,
+   "firstIndex": 103932,
+   "indexCount": 36408,
    "textured": false,
    "color": [
     0.89,
@@ -49,8 +49,8 @@
   },
   {
    "name": "teethUpper",
-   "firstIndex": 140148,
-   "indexCount": 19188,
+   "firstIndex": 140340,
+   "indexCount": 22659,
    "textured": false,
    "color": [
     0.93,
@@ -60,8 +60,8 @@
   },
   {
    "name": "teethLower",
-   "firstIndex": 159336,
-   "indexCount": 16740,
+   "firstIndex": 162999,
+   "indexCount": 21174,
    "textured": false,
    "color": [
     0.93,
