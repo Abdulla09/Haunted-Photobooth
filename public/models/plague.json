@@ -1,0 +1,112 @@
+{
+ "version": 2,
+ "units": "cm",
+ "note": "Original procedural plague doctor mask (SDF + surface nets, scripts/build-procedural-plague.mjs) in canonical face space, +Y up, +Z front. No texture: uv.x = ambient openness 0..1; uv.y = leather: stitched seam ridge 0..1, brass: 1 on the rivets, glass: radial distance from the lens centre 0..1. Anchors: eyes = lens centres; noseTip / mouth inside the beak root; chin = the hood front at the canonical chin height; jawHinge unused (no moving jaw).",
+ "vertexCount": 24600,
+ "indexCount": 145614,
+ "indexType": "uint16",
+ "uvType": "unorm16",
+ "layout": {
+  "positions": {
+   "byteOffset": 0,
+   "byteLength": 295200
+  },
+  "normals": {
+   "byteOffset": 295200,
+   "byteLength": 295200
+  },
+  "uvs": {
+   "byteOffset": 590400,
+   "byteLength": 98400
+  },
+  "indices": {
+   "byteOffset": 688800,
+   "byteLength": 291228
+  }
+ },
+ "parts": [
+  {
+   "name": "leather",
+   "firstIndex": 0,
+   "indexCount": 111402,
+   "textured": false,
+   "color": [
+    0.165,
+    0.11,
+    0.078
+   ]
+  },
+  {
+   "name": "brass",
+   "firstIndex": 111402,
+   "indexCount": 30066,
+   "textured": false,
+   "color": [
+    0.722,
+    0.525,
+    0.169
+   ]
+  },
+  {
+   "name": "glass",
+   "firstIndex": 141468,
+   "indexCount": 4146,
+   "textured": false,
+   "color": [
+    0.055,
+    0.102,
+    0.078
+   ]
+  }
+ ],
+ "bounds": {
+  "min": [
+   -9.398,
+   -15.799,
+   -12.896
+  ],
+  "max": [
+   9.398,
+   14.345,
+   25.063
+  ]
+ },
+ "beakTip": [
+  0,
+  -7.5,
+  24.8
+ ],
+ "lensRadius": 2.05,
+ "anchors": {
+  "eyeL": [
+   3.664,
+   2.802,
+   7.532
+  ],
+  "eyeR": [
+   -3.664,
+   2.802,
+   7.532
+  ],
+  "noseTip": [
+   0,
+   -1.127,
+   7.476
+  ],
+  "mouth": [
+   0,
+   -4.45,
+   6.95
+  ],
+  "chin": [
+   0,
+   -9.4,
+   7.042
+  ],
+  "jawHinge": [
+   0,
+   0,
+   -3.4
+  ]
+ }
+}

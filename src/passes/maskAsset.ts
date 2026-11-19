@@ -33,12 +33,24 @@ export const PUMPKIN_ASSET_URL: MaskAssetUrl = {
   bin: '/models/pumpkin.bin',
 };
 
+/**
+ * Procedural plague doctor mask (scripts/build-procedural-plague.mjs), same
+ * layout, modelled in canonical face space: parts leather (hood, face plate,
+ * beak, stitched seams), brass (lens cups, rims, rivets), glass (lenses);
+ * uv.y = seam ridge on the leather, 1 on the rivets, radial distance from
+ * the lens centre on the glass.
+ */
+export const PLAGUE_ASSET_URL: MaskAssetUrl = {
+  header: '/models/plague.json',
+  bin: '/models/plague.bin',
+};
+
 interface Range {
   byteOffset: number;
   byteLength: number;
 }
 
-export type MaskPartName = 'cranium' | 'mandible' | 'teethUpper' | 'teethLower' | 'spine' | 'shell' | 'interior' | 'stem';
+export type MaskPartName = 'cranium' | 'mandible' | 'teethUpper' | 'teethLower' | 'spine' | 'shell' | 'interior' | 'stem' | 'leather' | 'brass' | 'glass';
 
 export interface MaskPart {
   name: MaskPartName;

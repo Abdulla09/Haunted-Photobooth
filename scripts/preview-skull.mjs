@@ -1,4 +1,4 @@
-// Software preview of public/models/skull.* (or PMODEL=pumpkin: public/models/pumpkin.*; front, 3/4, side and a 3/4 from
+// Software preview of public/models/skull.* (or PMODEL=pumpkin / plague: public/models/<name>.*; front, 3/4, side and a 3/4 from
 // below), Lambert key light from the upper left + the per-vertex cavity
 // values in the UV channel. Development aid only; output goes outside the repo.
 //
@@ -58,7 +58,9 @@ VIEWS.forEach((view, vi) => {
     if (Math.abs(area) < 1e-9) continue;
     const x0 = Math.max(0, Math.floor(Math.min(ax, bx, cx))), x1 = Math.min(W - 1, Math.ceil(Math.max(ax, bx, cx)));
     const y0 = Math.max(0, Math.floor(Math.min(ay, by, cyy))), y1 = Math.min(H - 1, Math.ceil(Math.max(ay, by, cyy)));
-    const base = header.parts[partOf[t]].color;
+    const part = header.parts[partOf[t]];
+    // plague: the dark leather brightened so the forms read; its uv.y is not a recess
+    const base = MODEL === 'plague' && part.name === 'leather' ? part.color.map((c) => c * 3.2) : part.color;
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
       const px = x + 0.5, py = y + 0.5;
       const w0 = ((bx - px) * (cyy - py) - (by - py) * (cx - px)) / area;
@@ -74,7 +76,7 @@ VIEWS.forEach((view, vi) => {
       const m = Math.hypot(n0, n1, n2) || 1;
       n0 /= m; n1 /= m; n2 /= m;
       const ao = (w0 * uv[a * 2] + w1 * uv[b * 2] + w2 * uv[c * 2]) / 65535;
-      const rec = (w0 * uv[a * 2 + 1] + w1 * uv[b * 2 + 1] + w2 * uv[c * 2 + 1]) / 65535;
+      const rec = MODEL === 'plague' ? 0 : (w0 * uv[a * 2 + 1] + w1 * uv[b * 2 + 1] + w2 * uv[c * 2 + 1]) / 65535;
       const lam = Math.max(0, n0 * light[0] + n1 * light[1] + n2 * light[2]);
       const cav = ao * (1 - Math.min(1, rec * 1.6));
       const k = (0.3 * cav + 0.8 * lam * (0.4 + 0.6 * cav));

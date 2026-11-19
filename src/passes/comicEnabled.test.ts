@@ -4,6 +4,7 @@ import { ComicBackgroundPass } from './ComicBackgroundPass.ts';
 import { ComicFigurePass } from './ComicFigurePass.ts';
 import { ComicGradePass } from './ComicGradePass.ts';
 import type { FrameState } from './Pass.ts';
+import { PlaguePass } from './PlaguePass.ts';
 import { PumpkinPass } from './PumpkinPass.ts';
 import { SkullPass } from './SkullPass.ts';
 
@@ -22,7 +23,7 @@ function stubFrame(faceValid: boolean): FrameState {
 }
 
 /** Sets a mask pass's private asset-ready flag (normally set after the asset uploads). */
-function setReady(pass: SkullPass | PumpkinPass, ready: boolean): void {
+function setReady(pass: SkullPass | PumpkinPass | PlaguePass, ready: boolean): void {
   (pass as unknown as { ready: boolean }).ready = ready;
 }
 
@@ -55,6 +56,13 @@ describe('comic pass enabled()', () => {
   });
   it('PumpkinPass needs its asset and a valid face', () => {
     const pass = new PumpkinPass();
+    expect(pass.enabled(stubFrame(true))).toBe(false);
+    setReady(pass, true);
+    expect(pass.enabled(stubFrame(false))).toBe(false);
+    expect(pass.enabled(stubFrame(true))).toBe(true);
+  });
+  it('PlaguePass needs its asset and a valid face', () => {
+    const pass = new PlaguePass();
     expect(pass.enabled(stubFrame(true))).toBe(false);
     setReady(pass, true);
     expect(pass.enabled(stubFrame(false))).toBe(false);
