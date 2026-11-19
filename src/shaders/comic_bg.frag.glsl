@@ -28,6 +28,7 @@ out vec4 outColor;
 const float HT_TAU_INV = 0.15915494;
 const vec3  GLOW = vec3(1.0, 0.95, 0.62);   // hot centre tint
 const float GLOW_R = 0.16;                  // glow radius, frame heights
+const float GLOW_BELOW = 2.2;               // straight below the centre the glow is this much shorter
 const float EDGE_R = 0.95;                  // core -> edge distance, frame heights
 const float RAY_DARK = 0.42;                // dark ray: mix toward the dot orange
 const float RAY_FADE = 0.06;                // rays fade in from the centre
@@ -60,7 +61,10 @@ void main() {
 
   // Radial yellow field + hot centre.
   vec3 base = mix(uCore, uEdge, smoothstep(0.0, EDGE_R, r));
-  base = mix(base, GLOW, 0.7 * (1.0 - smoothstep(0.0, GLOW_R, r)));
+  // The glow sits behind the skull: it falls off faster below the centre, so
+  // the hidden neck shows the plain panel, not a pale halo around the spine.
+  float rGlow = r * mix(1.0, GLOW_BELOW, max(-d.y, 0.0) / len);
+  base = mix(base, GLOW, 0.7 * (1.0 - smoothstep(0.0, GLOW_R, rGlow)));
 
   // Sunburst: wedge phase with analytic AA (d phase / d px = rays / (tau len)),
   // so the atan seam never shows.

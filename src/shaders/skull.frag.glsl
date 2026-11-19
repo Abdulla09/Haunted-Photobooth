@@ -15,8 +15,9 @@ precision highp float;
 // Back faces (only reachable through a gap) are the dark inside.
 // The spine's intervertebral discs carry a small recess value (darker).
 // The lower spine tucks behind the shirt: where the camera shows a person
-// pixel that is not skin (collar, shirt), the spine fades out (vSpineT
-// below the upper neck; skinTone.ts box, as in comic_figure.frag.glsl).
+// pixel that is not skin and matches the clothing colour (collar, shirt;
+// the same clothing test comic_figure.frag.glsl uses to keep the shirt),
+// the spine fades out (vSpineT below the upper neck).
 // Output is premultiplied (MSAA-resolved and composited premultiplied).
 
 uniform highp int uPart;  // highp: shared with the vertex shader
@@ -30,20 +31,12 @@ uniform sampler2D uVideo;   // camera, top-row-first, unmirrored
 uniform sampler2D uMask;    // person mask, same orientation
 uniform vec2 uViewport;     // target size, px
 uniform int uOccluder;      // 1 when the mask is valid (segmenter)
+// Clothing references (clothTone.ts clothSamplePoints), as in comic_figure.frag.glsl,
+// so the spine ends exactly where the figure pass keeps the shirt.
+uniform vec2 uClothPt[CLOTH_REFS];
 out vec4 outColor;
-const vec2 SKIN_CB = vec2(77.0, 127.0); // keep in sync with SKIN_TONE (skinTone.ts)
-const vec2 SKIN_CR = vec2(133.0, 173.0);
-const float SKIN_SOFT = 6.0;
 const vec2 TUCK_T = vec2(0.3, 0.55);   // spine fraction where the shirt starts to cover it
-float boxStep(float v, vec2 r, float soft) {
-  return smoothstep(r.x - 0.5 * soft, r.x + 0.5 * soft, v) * (1.0 - smoothstep(r.y - 0.5 * soft, r.y + 0.5 * soft, v));
-}
-float skinScore(vec3 c) {
-  vec3 s = c * 255.0;
-  float cb = 128.0 - 0.168736 * s.r - 0.331264 * s.g + 0.5 * s.b;
-  float cr = 128.0 + 0.5 * s.r - 0.418688 * s.g - 0.081312 * s.b;
-  return boxStep(cb, SKIN_CB, SKIN_SOFT) * boxStep(cr, SKIN_CR, SKIN_SOFT);
-}
+// skinScore / clothRefs / clothMatch: skin_cloth.glsl (inserted after the header).
 
 const vec3 BONE = vec3(0.890, 0.839, 0.737);   // #E3D6BC warm ivory (enough warmth to survive the grade's neutral mute)
 const vec3 ENAMEL = vec3(0.929, 0.902, 0.824); // #EDE6D2
@@ -102,7 +95,15 @@ void main() {
   if (uPart == 5 && uOccluder != 0) {
     vec2 uv = gl_FragCoord.xy / uViewport;
     vec2 vuv = vec2(1.0 - uv.x, 1.0 - uv.y);
-    float shirt = smoothstep(0.35, 0.65, texture(uMask, vuv).r) * (1.0 - smoothstep(0.25, 0.6, skinScore(texture(uVideo, vuv).rgb)));
+    vec3 c = texture(uVideo, vuv).rgb;
+    vec3 keys[CLOTH_REFS];
+    float kw[CLOTH_REFS];
+    clothRefs(uVideo, uMask, uClothPt, keys, kw);
+    float nRefs = 0.0;
+    for (int i = 0; i < CLOTH_REFS; i++) nRefs += kw[i];
+    // Without references (shirt out of frame) any non-skin person pixel counts as the shirt.
+    float cloth = nRefs > 0.5 ? clothMatch(c, keys, kw) : 1.0;
+    float shirt = smoothstep(0.35, 0.65, texture(uMask, vuv).r) * cloth * (1.0 - smoothstep(0.25, 0.6, skinScore(c)));
     alpha = 1.0 - shirt * smoothstep(TUCK_T.x, TUCK_T.y, vSpineT);
     if (alpha <= 0.01) discard;
   }

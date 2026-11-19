@@ -15,7 +15,10 @@
  *     stick out, the jaw line), in the ellipse below the chin, and in a
  *     tapered neck capsule, only pixels whose camera colour looks like skin
  *     (or dark neck shadow in the upper neck) are hidden (skinTone.ts and
- *     comic_figure.frag.glsl). Shirts and collars stay comic-styled. The
+ *     comic_figure.frag.glsl); under the chin and in the neck, so is every
+ *     pixel whose colour does not match the clothing sampled below the neck
+ *     (clothTone.ts: dark neck skin in shadow, the inside of the collar).
+ *     Shirts and collars stay comic-styled. The
  *     capsule fades out at its sides and its bottom, so nothing has a flat
  *     edge. Its top follows the head; its bottom hangs below the top along
  *     the camera's down axis (the real neck turns much less than the head).
@@ -59,12 +62,15 @@ export const HEAD_ZONE = {
   /** Neck length below the top, cm, along the camera's down axis (unrotated): ends at the collar. */
   neckLength: 11,
   /** Neck radius at the top and the bottom, cm (tapered: narrow under the jaw, flaring toward the collar). */
-  neckRadiusTop: 5.25,
-  neckRadiusBottom: 6.5,
+  neckRadiusTop: 6,
+  neckRadiusBottom: 7.25,
   /** Side fade width, cm (inside the radius). */
   neckFeather: 0.6,
-  /** The capsule fades out from this fraction of its length to its bottom. */
-  neckFadeStart: 0.55,
+  /**
+   * The capsule fades out from this fraction of its length to its bottom (late: the clothing
+   * test keeps the collar and the shirt, so the neck is hidden fully down to the collar).
+   */
+  neckFadeStart: 0.8,
   /** Dark neck shadow counts as skin above this fraction of the length (fully above shadowStart). */
   neckShadowStart: 0.35,
   neckShadowEnd: 0.6,
@@ -255,11 +261,13 @@ export interface ZoneWeights {
   soft: number;
   /** Where dark (shadow) pixels count as skin too: under the chin and the upper neck. */
   shadow: number;
+  /** Where every pixel not matching the clothing is hidden too (clothTone.ts): under the chin and the neck. */
+  cloth: number;
 }
 
 /** Region weights at a zone-space point (the shader's, without antialiasing). */
 export function zoneWeights(z: HeadZone, x: number, y: number, cfg: HeadZoneConfig = HEAD_ZONE): ZoneWeights {
-  let hard = 0, soft = 0, shadow = 0;
+  let hard = 0, soft = 0, shadow = 0, cloth = 0;
   if (z.head) {
     const r = ellipseRadius(z.head, x, y);
     const inside = r < crownScale(z.head, x, y, cfg) ? 1 : 0;
@@ -267,13 +275,15 @@ export function zoneWeights(z: HeadZone, x: number, y: number, cfg: HeadZoneConf
     hard = inside * (1 - s);
     soft = 1 - smoothstep(cfg.bandInner, cfg.bandOuter, r);
     shadow = inside * s;
+    cloth = shadow;
   }
   if (z.neck) {
     const { w, t } = neckWeight(z.neck, x, y, cfg);
     soft = Math.max(soft, w);
     shadow = Math.max(shadow, w * (1 - smoothstep(cfg.neckShadowStart, cfg.neckShadowEnd, t)));
+    cloth = Math.max(cloth, w);
   }
-  return { hard, soft, shadow };
+  return { hard, soft, shadow, cloth };
 }
 
 /** True when the zone-space point is hidden whatever its colour (hard zone). */

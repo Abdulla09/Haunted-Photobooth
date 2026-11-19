@@ -47,6 +47,10 @@ uniform vec2 uNeckA;
 uniform vec2 uNeckB;
 uniform vec2 uNeckR;
 uniform float uNeckFeather;
+// Clothing references (clothTone.ts clothSamplePoints): camera uv, x < 0 = unused.
+// Under the chin and in the neck, person pixels far from every reference
+// colour (dark neck skin in shadow, the inside of the collar) are hidden too.
+uniform vec2 uClothPt[CLOTH_REFS];
 in vec2 vUv;
 out vec4 outColor;
 
@@ -66,35 +70,19 @@ const float OUTLINE_PX = 1.5;
 const vec2  HEAD_BAND = vec2(1.06, 1.18);  // skin-aware band outside the head ellipse, ellipse radii
 const float CROWN = 1.1;                  // hard zone radius toward the top (hair sticking up)
 const vec2  CROWN_UP = vec2(0.25, 0.65);   // upward direction cosine where the crown cap blends in
-const float NECK_FADE_START = 0.55;       // neck capsule fades out from here to its bottom (axis fraction)
+const float NECK_FADE_START = 0.8;        // neck capsule fades out from here to its bottom (axis fraction)
 const vec2  NECK_SHADOW = vec2(0.35, 0.6); // dark pixels count as skin above this (axis fraction)
 // Pixel sizes below are at 720 output rows (scaled with the height).
 const float SKIN_INSET_PX = 3.0;          // second skin sample, inward from the silhouette
 const vec2  SLIVER_PX = vec2(6.0, 14.0);  // person strips thinner than this outside the hard zone vanish
 const vec2  INK_GAP_PX = vec2(2.0, 8.0);  // no ink this close outside the hard zone
-// Skin tone (keep in sync with SKIN_TONE in skinTone.ts): BT.601 full-range chroma box, 8-bit units.
-const vec2  SKIN_CB = vec2(77.0, 127.0);
-const vec2  SKIN_CR = vec2(133.0, 173.0);
-const float SKIN_SOFT = 6.0;
-const vec2  SKIN_SHADOW = vec2(0.16, 0.28); // luminance: fully shadow below .x, none above .y
+// skinScore / shadowScore / clothRefs / clothMatch: skin_cloth.glsl (inserted after the header).
 
 vec2 videoUv(vec2 uv) { return vec2(1.0 - uv.x, 1.0 - uv.y); }
 vec3 videoAt(vec2 uv) { return texture(uVideo, videoUv(uv)).rgb; }
 float lumaOf(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 float maskRaw(vec2 uv) { return texture(uMask, videoUv(uv)).r; }
 float maskSoft(vec2 uv) { return texture(uMaskBlur, videoUv(uv)).r; }
-
-float boxStep(float v, vec2 r, float soft) {
-  return smoothstep(r.x - 0.5 * soft, r.x + 0.5 * soft, v) * (1.0 - smoothstep(r.y - 0.5 * soft, r.y + 0.5 * soft, v));
-}
-// skinTone.ts skinScore / shadowScore.
-float skinScore(vec3 c) {
-  vec3 s = c * 255.0;
-  float cb = 128.0 - 0.168736 * s.r - 0.331264 * s.g + 0.5 * s.b;
-  float cr = 128.0 + 0.5 * s.r - 0.418688 * s.g - 0.081312 * s.b;
-  return boxStep(cb, SKIN_CB, SKIN_SOFT) * boxStep(cr, SKIN_CR, SKIN_SOFT);
-}
-float shadowScore(vec3 c) { return 1.0 - smoothstep(SKIN_SHADOW.x, SKIN_SHADOW.y, lumaOf(c)); }
 
 float band(float y, float t) {
   float aa = max(fwidth(y) * 0.6, 2e-3);
@@ -164,7 +152,7 @@ void main() {
   // soft = hide skin, shadowR = dark pixels count as skin.
   vec2 zp = (uv * 2.0 - 1.0) * vec2(aspect, 1.0);
   float pxScale = uResolution.y / 720.0;
-  float hard = 0.0, soft = 0.0, shadowR = 0.0;
+  float hard = 0.0, soft = 0.0, shadowR = 0.0, clothR = 0.0;
   float dzPx = 1e3; // output px outside the hard zone (< 0 inside)
   if (uHeadOn != 0) {
     vec2 d = zp - uHeadCenter;
@@ -178,6 +166,7 @@ void main() {
     hard = inside * (1.0 - s);
     soft = 1.0 - smoothstep(HEAD_BAND.x, HEAD_BAND.y, r);
     shadowR = inside * s;
+    clothR = shadowR;
     dzPx = (rh - 1.0) / gr + s * 1e3;
   }
   if (uNeckOn != 0) {
@@ -188,6 +177,7 @@ void main() {
     float w = smoothstep(0.0, uNeckFeather, sdN) * (1.0 - smoothstep(NECK_FADE_START, 1.0, tn));
     soft = max(soft, w);
     shadowR = max(shadowR, w * (1.0 - smoothstep(NECK_SHADOW.x, NECK_SHADOW.y, tn)));
+    clothR = max(clothR, w);
   }
   float zone = hard;
   if (soft > 0.0) {
@@ -195,6 +185,14 @@ void main() {
     vec2 inward = gLen > 1e-4 ? grad / gLen : vec2(0.0);
     vec3 cIn = videoAt(uv + inward * SKIN_INSET_PX * pxScale * uTexel);
     float skin = max(max(skinScore(c), skinScore(cIn)), shadowR * min(shadowScore(c), shadowScore(cIn)));
+    // Under the chin and in the neck: everything that is not the clothing (clothTone.ts neckHideScore).
+    if (clothR > 0.0) {
+      vec3 keys[CLOTH_REFS];
+      float kw[CLOTH_REFS];
+      clothRefs(uVideo, uMask, uClothPt, keys, kw);
+      float match = max(clothMatch(c, keys, kw), clothMatch(cIn, keys, kw));
+      skin = max(skin, clothR * (1.0 - match));
+    }
     zone = max(zone, soft * smoothstep(0.15, 0.45, skin));
   }
   cover *= 1.0 - zone;

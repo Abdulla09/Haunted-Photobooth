@@ -11,7 +11,9 @@ import blurFrag from '../shaders/blur9.frag.glsl?raw';
 import halftoneSrc from '../shaders/halftone.glsl?raw';
 import lumStatsFrag from '../shaders/lumstats.frag.glsl?raw';
 import figureFrag from '../shaders/comic_figure.frag.glsl?raw';
+import skinClothSrc from '../shaders/skin_cloth.glsl?raw';
 import { blur9Sigma, halftoneCellPx } from './comicMath.ts';
+import { clothSamplePoints, NO_CLOTH_POINTS } from './clothTone.ts';
 import { headZone } from './headZone.ts';
 import { DEFAULT_LUM_RANGE, lumRangeFromSamples, smoothRange, type LumRange } from './lumStats.ts';
 import type { FrameState, RenderPass } from './Pass.ts';
@@ -72,7 +74,7 @@ export class ComicFigurePass implements RenderPass {
     this.ctx = ctx;
     const gl = ctx.gl;
     this.blur = new Program(gl, vert, blurFrag, 'blur9');
-    this.figure = new Program(gl, vert, withIncludes(figureFrag, halftoneSrc), 'comic_figure');
+    this.figure = new Program(gl, vert, withIncludes(figureFrag, halftoneSrc, skinClothSrc), 'comic_figure');
     this.lumStats = new Program(gl, vert, lumStatsFrag, 'lumstats');
     this.quad = new Quad(gl);
     this.stats = createTarget(gl, STATS_SIZE, STATS_SIZE);
@@ -200,6 +202,10 @@ export class ComicFigurePass implements RenderPass {
       p.setFloat('uNeckR', [neck.ra, neck.rb]);
       p.setFloat('uNeckFeather', neck.feather);
     }
+    // Clothing references below the neck (none without a neck: everything under the chin then counts as not-clothing).
+    const clothPts = neck ? clothSamplePoints(neck, ow / oh) : NO_CLOTH_POINTS;
+    const lCloth = p.loc('uClothPt[0]');
+    if (lCloth) gl.uniform2fv(lCloth, clothPts);
     this.quad.draw();
     for (let unit = 2; unit >= 0; unit--) {
       gl.activeTexture(gl.TEXTURE0 + unit);

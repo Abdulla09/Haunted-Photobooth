@@ -7,6 +7,10 @@ import fullscreenVert from '../shaders/fullscreen.vert.glsl?raw';
 import skullVert from '../shaders/skull.vert.glsl?raw';
 import skullFrag from '../shaders/skull.frag.glsl?raw';
 import compositeFrag from '../shaders/mesh_composite.frag.glsl?raw';
+import skinClothSrc from '../shaders/skin_cloth.glsl?raw';
+import { withIncludes } from '../gl/glslInclude.ts';
+import { clothSamplePoints, NO_CLOTH_POINTS } from './clothTone.ts';
+import { headZone } from './headZone.ts';
 import { FACE_FAR, FACE_FOVY_RAD, FACE_NEAR, normalMat3, perspectiveMat4 } from './faceProjection.ts';
 import { loadSkullAsset, type MaskAsset, type MaskPart } from './maskAsset.ts';
 import { jawAngle, maskFitMatrix } from './maskFit.ts';
@@ -84,7 +88,7 @@ export class SkullPass implements RenderPass {
   init(ctx: GlContext): void {
     this.ctx = ctx;
     const gl = ctx.gl;
-    this.program = new Program(gl, skullVert, skullFrag, 'skull');
+    this.program = new Program(gl, skullVert, withIncludes(skullFrag, skinClothSrc), 'skull');
     this.composite = new Program(gl, fullscreenVert, compositeFrag, 'mesh_composite');
     this.quad = new Quad(gl);
     loadSkullAsset()
@@ -232,6 +236,10 @@ export class SkullPass implements RenderPass {
     p.setFloat('uSpineY', this.spineY);
     p.setFloat('uViewport', [w, h]);
     p.setInt('uOccluder', frame.hasSegmenter ? 1 : 0);
+    // Same clothing references as ComicFigurePass (zone space with the output aspect).
+    const neck = frame.hasSegmenter ? headZone(face)?.neck ?? null : null;
+    const lCloth = p.loc('uClothPt[0]');
+    if (lCloth) gl.uniform2fv(lCloth, neck ? clothSamplePoints(neck, w / h) : NO_CLOTH_POINTS);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, frame.textures.video);
     p.setInt('uVideo', 0);

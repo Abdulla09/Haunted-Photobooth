@@ -84,14 +84,14 @@ describe('headZone', () => {
     const m = faceMatrix(0, 0, [0, 0, -55]);
     const n = headZone(m)!.neck!;
     expect(n.ra).toBeLessThan(n.rb);
-    // Top radius ~5.25 cm at the top's depth.
+    // Top radius (HEAD_ZONE.neckRadiusTop cm) at the top's depth.
     const top = transformPoint(m, HEAD_ZONE.neckTop);
     const cm = (ZONE_F * HEAD_ZONE.neckRadiusTop) / -top[2];
     expect(n.ra).toBeCloseTo(cm, 9);
     const ax = (t: number): [number, number] => [n.a[0] + (n.b[0] - n.a[0]) * t, n.a[1] + (n.b[1] - n.a[1]) * t];
-    // Full on the axis in the upper half, fading toward the bottom, zero at and below it (no flat edge).
+    // Full on the axis down to the collar (0.8 of the length), fading toward the bottom, zero at and below it (no flat edge).
     expect(neckWeight(n, ...ax(0.3)).w).toBe(1);
-    const w = [0.6, 0.75, 0.9, 1].map((t) => neckWeight(n, ...ax(t)).w);
+    const w = [0.85, 0.9, 0.95, 1].map((t) => neckWeight(n, ...ax(t)).w);
     for (let i = 1; i < w.length; i++) expect(w[i]).toBeLessThan(w[i - 1]);
     expect(w[3]).toBe(0);
     expect(neckWeight(n, ...ax(1.1)).w).toBe(0);
