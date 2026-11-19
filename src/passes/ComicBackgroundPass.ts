@@ -10,7 +10,10 @@ import vert from '../shaders/fullscreen.vert.glsl?raw';
 import halftoneSrc from '../shaders/halftone.glsl?raw';
 import bgFrag from '../shaders/comic_bg.frag.glsl?raw';
 import feedFrag from '../shaders/feed.frag.glsl?raw';
+import moonlitFrag from '../shaders/bg_moonlit.frag.glsl?raw';
+import graveyardFrag from '../shaders/bg_graveyard.frag.glsl?raw';
 import { burstCenterUv, halftoneCellPx, SUNBURST_RAYS } from './comicMath.ts';
+import { batUniforms, MAX_BATS, moonRadiusFh, portalBoxUv, tombstoneLayout } from './nightScene.ts';
 import type { FrameState, RenderPass } from './Pass.ts';
 
 /** Background halftone period relative to the figure's (bolder dots). */
@@ -21,33 +24,46 @@ const CENTER_EASE = 0.35;
 type BurstTint = readonly [core: Vec3, edge: Vec3, dot: Vec3];
 const SUNBURST_TINT: BurstTint = [PALETTE_VEC3.yellow, PALETTE_VEC3.orange, PALETTE_VEC3.dotOrange];
 /**
- * TODO(backgrounds step): moonlit, graveyard, hellfire and cursedTv get their
- * own shaders in the backgrounds step. Until then they reuse the sunburst
- * shader with a placeholder tint so the picker is visibly wired.
+ * TODO(backgrounds step): hellfire and cursedTv get their own shaders in a
+ * later step. Until then they reuse the sunburst shader with a placeholder
+ * tint so the picker is visibly wired.
  */
-const PLACEHOLDER_TINTS: Record<'moonlit' | 'graveyard' | 'hellfire' | 'cursedTv', BurstTint> = {
-  moonlit: [PALETTE_VEC3.blue, PALETTE_VEC3.navy, PALETTE_VEC3.cyan],
-  graveyard: [PALETTE_VEC3.paper, PALETTE_VEC3.blue, PALETTE_VEC3.navy],
+const PLACEHOLDER_TINTS: Record<'hellfire' | 'cursedTv', BurstTint> = {
   hellfire: [PALETTE_VEC3.orange, PALETTE_VEC3.printRed, PALETTE_VEC3.ink],
   cursedTv: [PALETTE_VEC3.cyan, PALETTE_VEC3.blue, PALETTE_VEC3.navy],
 };
+/** Night backgrounds: halftone period relative to the figure's. */
+const NIGHT_CELL_SCALE = 2.0;
+/** Fixed tombstone layout seed. */
+const STONE_SEED = 7;
 
 /**
- * Bright comic background: the mirrored camera colour at 1/4 res (only for
- * faint room shapes; none where the person mask is), then comic_bg.frag.glsl (yellow radial field, sunburst
- * centred behind the head, bold orange halftone). Opaque output. Dispatches
- * on frame.background: 'plainRoom' only copies the mirrored camera image (the
- * shared colour grade still runs over it); 'sunburst' is the panel above; the
- * others are placeholders for now (PLACEHOLDER_TINTS).
+ * Comic backgrounds, dispatched on frame.background:
+ * - 'plainRoom' only copies the mirrored camera image (the shared colour
+ *   grade still runs over it);
+ * - 'sunburst': the mirrored camera colour at 1/4 res (only for faint room
+ *   shapes; none where the person mask is), then comic_bg.frag.glsl (yellow
+ *   radial field, sunburst centred behind the head, bold orange halftone);
+ * - 'moonlit' / 'graveyard': bg_moonlit / bg_graveyard.frag.glsl, fully
+ *   procedural (no room), the moon / glow behind the head and the scenery
+ *   framed by the portal box (nightScene.ts);
+ * - the others are placeholders for now (PLACEHOLDER_TINTS).
+ * Opaque output.
  */
 export class ComicBackgroundPass implements RenderPass {
   readonly name = 'comic-background';
   private ctx!: GlContext;
   private bg!: Program;
+  private moonlit!: Program;
+  private graveyard!: Program;
   private feed!: Program;
   private quad!: Quad;
   private q: Target | null = null;
   private center: [number, number] | null = null;
+  private box: [number, number, number, number] | null = null;
+  private moonR: number | null = null;
+  private readonly bats = new Float32Array(MAX_BATS * 4);
+  private readonly stones = tombstoneLayout(STONE_SEED);
   private readonly pickTarget: (frame: FrameState) => Target | null;
 
   constructor(pickTarget: (frame: FrameState) => Target | null = () => null) {
@@ -58,6 +74,8 @@ export class ComicBackgroundPass implements RenderPass {
     this.ctx = ctx;
     const gl = ctx.gl;
     this.bg = new Program(gl, vert, withIncludes(bgFrag, halftoneSrc), 'comic_bg');
+    this.moonlit = new Program(gl, vert, withIncludes(moonlitFrag, halftoneSrc), 'bg_moonlit');
+    this.graveyard = new Program(gl, vert, withIncludes(graveyardFrag, halftoneSrc), 'bg_graveyard');
     this.feed = new Program(gl, vert, feedFrag, 'feed');
     this.quad = new Quad(gl);
   }
@@ -88,6 +106,8 @@ export class ComicBackgroundPass implements RenderPass {
         return;
       case 'moonlit':
       case 'graveyard':
+        this.drawNight(frame, target, frame.background);
+        return;
       case 'hellfire':
       case 'cursedTv':
         this.drawSunburst(frame, target, PLACEHOLDER_TINTS[frame.background]);
@@ -104,10 +124,8 @@ export class ComicBackgroundPass implements RenderPass {
     this.drawFeed(frame, this.q);
 
     // 2. Burst centre eases toward the head (no jump when tracking drops).
-    const [tx, ty] = burstCenterUv(frame.head);
-    if (!this.center) this.center = [tx, ty];
-    this.center[0] += (tx - this.center[0]) * CENTER_EASE;
-    this.center[1] += (ty - this.center[1]) * CENTER_EASE;
+    this.easeCenter(frame);
+    if (!this.center) return;
 
     // 3. Bright comic background into the destination.
     const res: [number, number] = target ? [target.w, target.h] : [w, h];
@@ -135,6 +153,44 @@ export class ComicBackgroundPass implements RenderPass {
     gl.bindTexture(gl.TEXTURE_2D, null);
   }
 
+  private easeCenter(frame: FrameState): void {
+    const [tx, ty] = burstCenterUv(frame.head);
+    if (!this.center) this.center = [tx, ty];
+    this.center[0] += (tx - this.center[0]) * CENTER_EASE;
+    this.center[1] += (ty - this.center[1]) * CENTER_EASE;
+  }
+
+  /** Moonlit night / Graveyard fog: one procedural full-screen draw. */
+  private drawNight(frame: FrameState, target: Target | null, id: 'moonlit' | 'graveyard'): void {
+    const gl = this.ctx.gl;
+    const { w, h } = frame.size;
+    this.easeCenter(frame);
+    const tb = portalBoxUv(frame.portal);
+    if (!this.box) this.box = [tb[0], tb[1], tb[2], tb[3]];
+    for (let i = 0; i < 4; i++) this.box[i] += (tb[i] - this.box[i]) * CENTER_EASE;
+    if (!this.center) return;
+    const tr = moonRadiusFh(frame.head);
+    this.moonR = this.moonR === null ? tr : this.moonR + (tr - this.moonR) * CENTER_EASE;
+
+    const res: [number, number] = target ? [target.w, target.h] : [w, h];
+    GlState.begin(gl, target, 'off', frame.size);
+    const p = id === 'moonlit' ? this.moonlit : this.graveyard;
+    p.use();
+    p.setFloat('uRes', res);
+    p.setFloat('uCenter', this.center);
+    p.setFloat('uCell', halftoneCellPx(res[1]) * NIGHT_CELL_SCALE);
+    p.setFloat('uBox', this.box);
+    p.setFloat('uTwos', frame.twos);
+    p.setFloat('uMoonR', this.moonR);
+    if (id === 'moonlit') {
+      gl.uniform4fv(p.loc('uBats'), batUniforms(frame.twos, this.bats));
+    } else {
+      gl.uniform4fv(p.loc('uStonesA'), this.stones.a);
+      gl.uniform4fv(p.loc('uStonesB'), this.stones.b);
+    }
+    this.quad.draw();
+  }
+
   resize(_w: number, _h: number): void {}
 
   dispose(): void {
@@ -143,6 +199,8 @@ export class ComicBackgroundPass implements RenderPass {
     if (this.q) disposeTarget(gl, this.q);
     this.q = null;
     this.bg.dispose();
+    this.moonlit.dispose();
+    this.graveyard.dispose();
     this.feed.dispose();
     this.quad.dispose();
   }
