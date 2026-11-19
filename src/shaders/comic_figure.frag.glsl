@@ -28,14 +28,18 @@ uniform int uHasSegmenter;
 uniform vec3 uInk;
 uniform vec3 uNavy;
 uniform vec3 uPaper;
-// Head zone (hairZone.ts): person pixels inside it become background (hair,
-// ears beside the skull). p = (uv.x * aspect, 1 - uv.y), d = p - centre,
-// q = (dot(d, U), dot(d, V)); inside: |q| < 1 and q.y > cut.
-uniform int uZoneOn;
-uniform vec2 uZoneCenter;
-uniform vec2 uZoneU;
-uniform vec2 uZoneV;
-uniform float uZoneCut;
+// Head zone (headZone.ts): person pixels inside it become background (hair,
+// ears, the back of the head, the neck). Zone space p = (uv * 2 - 1) * (aspect, 1).
+// Head: the projected head ellipsoid, inside when d^T E d < 1, d = p - centre,
+// E = (exx, exy, eyy). Neck: a cylinder from A (round top) to B (flat bottom),
+// radius R.x at A, R.y at B.
+uniform int uHeadOn;
+uniform vec2 uHeadCenter;
+uniform vec3 uHeadE;
+uniform int uNeckOn;
+uniform vec2 uNeckA;
+uniform vec2 uNeckB;
+uniform vec2 uNeckR;
 in vec2 vUv;
 out vec4 outColor;
 
@@ -121,14 +125,25 @@ void main() {
   float gLen = length(grad);
   float sd = gLen > 1e-4 ? (m - 0.5) / gLen : (m > 0.5 ? 1e3 : -1e3);
   float cover = clamp(0.5 + sd, 0.0, 1.0);
-  if (uZoneOn != 0) {
-    vec2 d = vec2(uv.x * aspect, 1.0 - uv.y) - uZoneCenter;
-    vec2 q = vec2(dot(d, uZoneU), dot(d, uZoneV));
-    float r = length(q);
-    float inEll = 1.0 - smoothstep(1.0 - fwidth(r), 1.0 + fwidth(r), r);
-    float aboveCut = smoothstep(uZoneCut - fwidth(q.y), uZoneCut + fwidth(q.y), q.y);
-    cover *= 1.0 - inEll * aboveCut;
+  vec2 zp = (uv * 2.0 - 1.0) * vec2(aspect, 1.0);
+  float zone = 0.0;
+  if (uHeadOn != 0) {
+    vec2 d = zp - uHeadCenter;
+    float r = sqrt(max(uHeadE.x * d.x * d.x + 2.0 * uHeadE.y * d.x * d.y + uHeadE.z * d.y * d.y, 0.0));
+    float aa = fwidth(r);
+    zone = 1.0 - smoothstep(1.0 - aa, 1.0 + aa, r);
   }
+  if (uNeckOn != 0) {
+    vec2 ab = uNeckB - uNeckA;
+    float len = max(length(ab), 1e-6);
+    float t = dot(zp - uNeckA, ab) / (len * len);
+    float tc = max(t, 0.0);
+    float sdSide = mix(uNeckR.x, uNeckR.y, min(tc, 1.0)) - length(zp - (uNeckA + ab * min(tc, 1.0)));
+    float sd = min(sdSide, (1.0 - t) * len); // + inside, zone units
+    float aa = fwidth(sd);
+    zone = max(zone, smoothstep(-aa, aa, sd));
+  }
+  cover *= 1.0 - zone;
   if (cover <= 0.0) {
     outColor = vec4(0.0);
     return;
