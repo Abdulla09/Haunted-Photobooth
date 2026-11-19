@@ -64,11 +64,13 @@ const float EDGE_ALPHA = 0.9;
 const float OUTLINE_PX = 1.5;
 // Head zone (keep in sync with HEAD_ZONE in headZone.ts).
 const vec2  HEAD_BAND = vec2(1.06, 1.18);  // skin-aware band outside the head ellipse, ellipse radii
+const float CROWN = 1.1;                  // hard zone radius toward the top (hair sticking up)
+const vec2  CROWN_UP = vec2(0.25, 0.65);   // upward direction cosine where the crown cap blends in
 const float NECK_FADE_START = 0.55;       // neck capsule fades out from here to its bottom (axis fraction)
 const vec2  NECK_SHADOW = vec2(0.35, 0.6); // dark pixels count as skin above this (axis fraction)
 // Pixel sizes below are at 720 output rows (scaled with the height).
 const float SKIN_INSET_PX = 3.0;          // second skin sample, inward from the silhouette
-const vec2  SLIVER_PX = vec2(5.0, 11.0);  // person strips thinner than this outside the hard zone vanish
+const vec2  SLIVER_PX = vec2(6.0, 14.0);  // person strips thinner than this outside the hard zone vanish
 const vec2  INK_GAP_PX = vec2(2.0, 8.0);  // no ink this close outside the hard zone
 // Skin tone (keep in sync with SKIN_TONE in skinTone.ts): BT.601 full-range chroma box, 8-bit units.
 const vec2  SKIN_CB = vec2(77.0, 127.0);
@@ -167,14 +169,16 @@ void main() {
   if (uHeadOn != 0) {
     vec2 d = zp - uHeadCenter;
     float r = sqrt(max(uHeadE.x * d.x * d.x + 2.0 * uHeadE.y * d.x * d.y + uHeadE.z * d.y * d.y, 1e-12));
-    float gr = max(length(vec2(dFdx(r), dFdy(r))), 1e-6);
-    float inside = 1.0 - smoothstep(-0.5, 0.5, (r - 1.0) / gr);
+    // hard-zone radius: r scaled down toward the top (crown cap, headZone.crownScale)
+    float rh = r / mix(1.0, CROWN, smoothstep(CROWN_UP.x, CROWN_UP.y, d.y / max(length(d), 1e-9)));
+    float gr = max(length(vec2(dFdx(rh), dFdy(rh))), 1e-6);
+    float inside = 1.0 - smoothstep(-0.5, 0.5, (rh - 1.0) / gr);
     vec2 cab = uChinB - uChinA;
     float s = clamp(dot(zp - uChinA, cab) / max(dot(cab, cab), 1e-12), 0.0, 1.0);
     hard = inside * (1.0 - s);
     soft = 1.0 - smoothstep(HEAD_BAND.x, HEAD_BAND.y, r);
     shadowR = inside * s;
-    dzPx = (r - 1.0) / gr + s * 1e3;
+    dzPx = (rh - 1.0) / gr + s * 1e3;
   }
   if (uNeckOn != 0) {
     vec2 ab = uNeckB - uNeckA;
@@ -191,7 +195,7 @@ void main() {
     vec2 inward = gLen > 1e-4 ? grad / gLen : vec2(0.0);
     vec3 cIn = videoAt(uv + inward * SKIN_INSET_PX * pxScale * uTexel);
     float skin = max(max(skinScore(c), skinScore(cIn)), shadowR * min(shadowScore(c), shadowScore(cIn)));
-    zone = max(zone, soft * smoothstep(0.3, 0.7, skin));
+    zone = max(zone, soft * smoothstep(0.15, 0.45, skin));
   }
   cover *= 1.0 - zone;
   // Slivers left between the hard zone and the silhouette (hair just outside

@@ -4,8 +4,9 @@ import type { SkullAnchors } from './maskFit.ts';
  * Procedural skull asset (scripts/build-procedural-skull.mjs, our own SDF +
  * surface nets): public/models/skull.json (header) + skull.bin (Float32
  * positions cm, Float32 normals, Unorm16 UVs, Uint16 indices; CCW front
- * faces; +Y up, +Z out of the face, eyeL on +x). Four parts, each with a
- * flat sRGB colour: cranium, mandible, upper and lower teeth. No image
+ * faces; +Y up, +Z out of the face, eyeL on +x). Five parts, each with a
+ * flat sRGB colour: cranium, mandible, upper and lower teeth, the cervical
+ * spine (C1-C7 below the skull; header.spine: its axis ends). No image
  * texture: uv.x = ambient openness 0..1 (0 = occluded crevice), uv.y =
  * recess depth 0..1 (deep in the orbits / nasal cavity).
  */
@@ -20,7 +21,7 @@ interface Range {
   byteLength: number;
 }
 
-export type MaskPartName = 'cranium' | 'mandible' | 'teethUpper' | 'teethLower';
+export type MaskPartName = 'cranium' | 'mandible' | 'teethUpper' | 'teethLower' | 'spine';
 
 export interface MaskPart {
   name: MaskPartName;
@@ -41,6 +42,8 @@ export interface MaskAssetHeader {
   layout: { positions: Range; normals: Range; uvs: Range; indices: Range };
   parts: MaskPart[];
   anchors: SkullAnchors;
+  /** Cervical spine axis ends, model cm (top under the cranial base, bottom under C7). */
+  spine?: { top: [number, number, number]; bottom: [number, number, number] };
 }
 
 export interface MaskAsset {

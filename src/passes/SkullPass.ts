@@ -10,12 +10,13 @@ import compositeFrag from '../shaders/mesh_composite.frag.glsl?raw';
 import { FACE_FAR, FACE_FOVY_RAD, FACE_NEAR, normalMat3, perspectiveMat4 } from './faceProjection.ts';
 import { loadSkullAsset, type MaskAsset, type MaskPart } from './maskAsset.ts';
 import { jawAngle, maskFitMatrix } from './maskFit.ts';
+import { spineBodyMatrix } from './spineBlend.ts';
 import type { FrameState, RenderPass } from './Pass.ts';
 
 /** Key light from the upper left, toward the viewer (view space). */
 export const LIGHT_DIR = normalize3([-0.55, 0.65, 0.5]);
 const MSAA_SAMPLES = 4;
-const PART_ID = { cranium: 0, mandible: 1, teethUpper: 2, teethLower: 3 } as const;
+const PART_ID = { cranium: 0, mandible: 1, teethUpper: 2, teethLower: 3, spine: 5 } as const;
 /** uPart of the mouth backing plate. */
 const PART_MOUTH = 4;
 /**
@@ -35,7 +36,10 @@ function normalize3(v: [number, number, number]): [number, number, number] {
  * fitted once onto MediaPipe's canonical face (maskFit.ts): model = face
  * matrix * fit, view = identity, the face projection with the output aspect.
  * The mandible and lower teeth rotate about the jaw hinge with the smoothed
- * jawOpen blendshape (vertex shader). Realistic bone shading
+ * jawOpen blendshape (vertex shader). The cervical spine part follows the
+ * head at its top and an upright body transform with a fraction of the
+ * yaw / roll at its bottom (spineBlend.ts), and fades out where the camera
+ * shows the shirt in front of it. Realistic bone shading
  * (skull.frag.glsl), one draw per part.
  *
  * The asset loads asynchronously; until it is ready the pass draws nothing.
@@ -55,6 +59,10 @@ export class SkullPass implements RenderPass {
   private buffers: WebGLBuffer[] = [];
   private parts: MaskPart[] = [];
   private hinge: [number, number, number] = [0, 0, 0];
+  private spineTop: [number, number, number] = [0, -5, -1];
+  private spineY: [number, number] = [-5, -17.5];
+  private readonly body = new Float32Array(16);
+  private readonly bodyNormal = new Float32Array(9);
   private ready = false;
   private disposed = false;
   private readonly fit = new Float32Array(16);
@@ -130,6 +138,11 @@ export class SkullPass implements RenderPass {
     this.parts = asset.header.parts;
     const h = asset.header.anchors.jawHinge;
     this.hinge = [h[0], h[1], h[2]];
+    const sp = asset.header.spine;
+    if (sp) {
+      this.spineTop = [sp.top[0], sp.top[1], sp.top[2]];
+      this.spineY = [sp.top[1], sp.bottom[1]];
+    }
 
     maskFitMatrix(asset.header.anchors, undefined, this.fit);
     if (!normalMat3(this.fit, this.fitNormal)) throw new Error('skull: singular fit');
@@ -182,6 +195,8 @@ export class SkullPass implements RenderPass {
     const face = frame.face.matrix;
     for (let i = 0; i < 16; i++) if (!Number.isFinite(face[i])) return;
     if (!normalMat3(face, this.faceNormal)) return;
+    spineBodyMatrix(face, this.spineTop, this.body, undefined, this.fit);
+    if (!normalMat3(this.body, this.bodyNormal)) return;
     const target = this.pickTarget(frame);
     const w = target ? target.w : frame.size.w;
     const h = target ? target.h : frame.size.h;
@@ -212,21 +227,37 @@ export class SkullPass implements RenderPass {
     gl.uniformMatrix4fv(p.loc('uProj'), false, this.proj);
     p.setFloat('uLightDir', LIGHT_DIR);
     p.setFloat('uHinge', this.hinge);
+    gl.uniformMatrix4fv(p.loc('uBody'), false, this.body);
+    gl.uniformMatrix3fv(p.loc('uBodyNormal'), false, this.bodyNormal);
+    p.setFloat('uSpineY', this.spineY);
+    p.setFloat('uViewport', [w, h]);
+    p.setInt('uOccluder', frame.hasSegmenter ? 1 : 0);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, frame.textures.video);
+    p.setInt('uVideo', 0);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, frame.textures.mask);
+    p.setInt('uMask', 1);
     gl.bindVertexArray(this.vao);
     for (const part of this.parts) {
       const id = PART_ID[part.name] ?? 0;
       p.setInt('uPart', id);
+      p.setInt('uSpine', id === PART_ID.spine ? 1 : 0);
       // Only the mandible and the lower teeth follow the jaw.
       p.setFloat('uJaw', id === PART_ID.mandible || id === PART_ID.teethLower ? jaw : 0);
       gl.drawElements(gl.TRIANGLES, part.indexCount, gl.UNSIGNED_SHORT, part.firstIndex * 2);
     }
     if (this.plateVao) {
       p.setInt('uPart', PART_MOUTH);
+      p.setInt('uSpine', 0);
       p.setFloat('uJaw', 0);
       gl.bindVertexArray(this.plateVao);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, MOUTH_PLATE.rows.length * 2);
     }
     gl.bindVertexArray(null);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, null);
     gl.disable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LESS);
 

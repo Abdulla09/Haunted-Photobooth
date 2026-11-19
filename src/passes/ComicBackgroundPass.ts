@@ -20,7 +20,7 @@ const CENTER_EASE = 0.35;
 
 /**
  * Bright comic background: the mirrored camera colour at 1/4 res (only for
- * faint room shapes), then comic_bg.frag.glsl (yellow radial field, sunburst
+ * faint room shapes; none where the person mask is), then comic_bg.frag.glsl (yellow radial field, sunburst
  * centred behind the head, bold orange halftone). Opaque output. With
  * frame.backgroundEffect off it only copies the mirrored camera image (the
  * shared colour grade still runs over it).
@@ -96,7 +96,13 @@ export class ComicBackgroundPass implements RenderPass {
     p.setFloat('uCore', PALETTE_VEC3.yellow);
     p.setFloat('uEdge', PALETTE_VEC3.orange);
     p.setFloat('uDot', PALETTE_VEC3.dotOrange);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, frame.textures.mask);
+    p.setInt('uMask', 1);
+    p.setInt('uHasMask', frame.hasSegmenter ? 1 : 0);
     this.quad.draw();
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, null);
   }
 

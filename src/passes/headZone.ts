@@ -6,7 +6,8 @@
  * Built in 3D from the mirrored face matrix (the one SkullPass uses), so it
  * follows yaw, pitch and roll. Two kinds of hiding:
  *   - hard: inside the projected head ellipsoid (hair, ears, the back of the
- *     head) above the chin line, every person pixel is hidden. The
+ *     head) above the chin line, every person pixel is hidden; above the head
+ *     centre the hard zone grows to crown radii (hair sticking up). The
  *     silhouette of an ellipsoid seen from the camera centre is a conic,
  *     here an ellipse (centre + 2x2 quadratic form). Below the chin line
  *     (a short band between two projected points) the ellipse turns soft;
@@ -43,6 +44,13 @@ export const HEAD_ZONE = {
   chinTop: -8.5,
   chinBottom: -10.5,
   chinZ: 2,
+  /**
+   * Crown cap: above the head centre (on screen) the hard zone reaches this many ellipse radii,
+   * so hair sticking up above the ellipse is hidden too (blended in from crownUp[0] to crownUp[1]
+   * of the upward direction cosine).
+   */
+  crown: 1.1,
+  crownUp: [0.25, 0.65] as readonly [number, number],
   /** Skin-aware band outside the head ellipse, in ellipse radii: full to bandInner, gone at bandOuter. */
   bandInner: 1.06,
   bandOuter: 1.18,
@@ -54,7 +62,7 @@ export const HEAD_ZONE = {
   neckRadiusTop: 5.25,
   neckRadiusBottom: 6.5,
   /** Side fade width, cm (inside the radius). */
-  neckFeather: 1,
+  neckFeather: 0.6,
   /** The capsule fades out from this fraction of its length to its bottom. */
   neckFadeStart: 0.55,
   /** Dark neck shadow counts as skin above this fraction of the length (fully above shadowStart). */
@@ -207,6 +215,14 @@ export function ellipseRadius(h: Ellipse2, x: number, y: number): number {
   return Math.sqrt(Math.max(h.e[0] * dx * dx + 2 * h.e[1] * dx * dy + h.e[2] * dy * dy, 0));
 }
 
+/** Hard-zone radius in ellipse radii: 1, growing to cfg.crown toward the top (screen up from the centre). */
+export function crownScale(h: Ellipse2, x: number, y: number, cfg: HeadZoneConfig = HEAD_ZONE): number {
+  const dx = x - h.center[0], dy = y - h.center[1];
+  const l = Math.hypot(dx, dy);
+  const up = l > 0 ? smoothstep(cfg.crownUp[0], cfg.crownUp[1], dy / l) : 0;
+  return 1 + (cfg.crown - 1) * up;
+}
+
 /** True inside the head ellipse (hard edge). */
 export function inHeadEllipse(h: Ellipse2, x: number, y: number): boolean {
   return ellipseRadius(h, x, y) < 1;
@@ -246,7 +262,7 @@ export function zoneWeights(z: HeadZone, x: number, y: number, cfg: HeadZoneConf
   let hard = 0, soft = 0, shadow = 0;
   if (z.head) {
     const r = ellipseRadius(z.head, x, y);
-    const inside = r < 1 ? 1 : 0;
+    const inside = r < crownScale(z.head, x, y, cfg) ? 1 : 0;
     const s = chinParam(z.head, x, y);
     hard = inside * (1 - s);
     soft = 1 - smoothstep(cfg.bandInner, cfg.bandOuter, r);

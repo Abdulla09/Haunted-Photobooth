@@ -1,34 +1,34 @@
 {
  "version": 2,
  "units": "cm",
- "note": "Original procedural skull (SDF + surface nets, scripts/build-procedural-skull.mjs), +Y up, +Z front. No texture: uv.x = ambient openness 0..1 (0 = occluded crevice), uv.y = recess depth below the outer envelope / 4 cm (orbits, nasal cavity). jawHinge = midpoint of the condyle centres (jaw rotation axis is x through it).",
- "vertexCount": 30964,
- "indexCount": 184173,
+ "note": "Original procedural skull (SDF + surface nets, scripts/build-procedural-skull.mjs), +Y up, +Z front. No texture: uv.x = ambient openness 0..1 (0 = occluded crevice), uv.y = recess depth below the outer envelope / 4 cm (orbits, nasal cavity; 0.16 on the intervertebral discs of the spine). bounds: the skull without the spine; spine.top / spine.bottom: the axis ends of the cervical column (model cm). jawHinge = midpoint of the condyle centres (jaw rotation axis is x through it).",
+ "vertexCount": 32532,
+ "indexCount": 194223,
  "indexType": "uint16",
  "uvType": "unorm16",
  "layout": {
   "positions": {
    "byteOffset": 0,
-   "byteLength": 371568
+   "byteLength": 390384
   },
   "normals": {
-   "byteOffset": 371568,
-   "byteLength": 371568
+   "byteOffset": 390384,
+   "byteLength": 390384
   },
   "uvs": {
-   "byteOffset": 743136,
-   "byteLength": 123856
+   "byteOffset": 780768,
+   "byteLength": 130128
   },
   "indices": {
-   "byteOffset": 866992,
-   "byteLength": 368346
+   "byteOffset": 910896,
+   "byteLength": 388446
   }
  },
  "parts": [
   {
    "name": "cranium",
    "firstIndex": 0,
-   "indexCount": 103932,
+   "indexCount": 90768,
    "textured": false,
    "color": [
     0.89,
@@ -38,7 +38,7 @@
   },
   {
    "name": "mandible",
-   "firstIndex": 103932,
+   "firstIndex": 90768,
    "indexCount": 36408,
    "textured": false,
    "color": [
@@ -49,7 +49,7 @@
   },
   {
    "name": "teethUpper",
-   "firstIndex": 140340,
+   "firstIndex": 127176,
    "indexCount": 22659,
    "textured": false,
    "color": [
@@ -60,7 +60,7 @@
   },
   {
    "name": "teethLower",
-   "firstIndex": 162999,
+   "firstIndex": 149835,
    "indexCount": 21174,
    "textured": false,
    "color": [
@@ -68,18 +68,29 @@
     0.9,
     0.8
    ]
+  },
+  {
+   "name": "spine",
+   "firstIndex": 171009,
+   "indexCount": 23214,
+   "textured": false,
+   "color": [
+    0.89,
+    0.84,
+    0.72
+   ]
   }
  ],
  "bounds": {
   "min": [
    -7.444,
    -10.754,
-   -10.483
+   -10.486
   ],
   "max": [
    7.444,
-   9.869,
-   8.545
+   9.87,
+   8.538
   ]
  },
  "anchors": {
@@ -113,5 +124,29 @@
    -2.814,
    -0.85
   ]
+ },
+ "spine": {
+  "top": [
+   0,
+   -5.004,
+   -0.75
+  ],
+  "bottom": [
+   0,
+   -17.504,
+   -1.588
+  ],
+  "bounds": {
+   "min": [
+    -3.974,
+    -18.224,
+    -6.697
+   ],
+   "max": [
+    3.974,
+    -4.709,
+    0.356
+   ]
+  }
  }
 }

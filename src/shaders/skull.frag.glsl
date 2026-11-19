@@ -6,14 +6,18 @@ precision highp float;
 // ambient / fill that never goes black, a weak broad specular (matte,
 // slightly waxy bone; teeth a little glossier).
 // Albedo per part (uPart: 0 cranium, 1 mandible, 2 upper teeth, 3 lower
-// teeth, 4 the dark mouth backing plate): ivory bone / slightly whiter-yellower enamel, with procedural
+// teeth, 4 the dark mouth backing plate, 5 the cervical spine): ivory bone / slightly whiter-yellower enamel, with procedural
 // detail in model space (vPosModel, so it sticks to the bone when the jaw
 // moves): low-frequency fbm mottling toward a warm grey-yellow, a finer
 // value variation and small dark pores (faded out when they would alias).
 // Mesh data: vUv.x = ambient openness (crevices dark), vUv.y = recess depth
 // (orbits / nasal cavity fade to a deep brown-black toward the back).
 // Back faces (only reachable through a gap) are the dark inside.
-// Output is opaque (MSAA-resolved and composited premultiplied).
+// The spine's intervertebral discs carry a small recess value (darker).
+// The lower spine tucks behind the shirt: where the camera shows a person
+// pixel that is not skin (collar, shirt), the spine fades out (vSpineT
+// below the upper neck; skinTone.ts box, as in comic_figure.frag.glsl).
+// Output is premultiplied (MSAA-resolved and composited premultiplied).
 
 uniform highp int uPart;  // highp: shared with the vertex shader
 uniform vec3 uLightDir;   // normalized, view space
@@ -21,7 +25,25 @@ in vec3 vNView;
 in vec3 vPosView;
 in vec3 vPosModel;
 in vec2 vUv;
+in float vSpineT;
+uniform sampler2D uVideo;   // camera, top-row-first, unmirrored
+uniform sampler2D uMask;    // person mask, same orientation
+uniform vec2 uViewport;     // target size, px
+uniform int uOccluder;      // 1 when the mask is valid (segmenter)
 out vec4 outColor;
+const vec2 SKIN_CB = vec2(77.0, 127.0); // keep in sync with SKIN_TONE (skinTone.ts)
+const vec2 SKIN_CR = vec2(133.0, 173.0);
+const float SKIN_SOFT = 6.0;
+const vec2 TUCK_T = vec2(0.3, 0.55);   // spine fraction where the shirt starts to cover it
+float boxStep(float v, vec2 r, float soft) {
+  return smoothstep(r.x - 0.5 * soft, r.x + 0.5 * soft, v) * (1.0 - smoothstep(r.y - 0.5 * soft, r.y + 0.5 * soft, v));
+}
+float skinScore(vec3 c) {
+  vec3 s = c * 255.0;
+  float cb = 128.0 - 0.168736 * s.r - 0.331264 * s.g + 0.5 * s.b;
+  float cr = 128.0 + 0.5 * s.r - 0.418688 * s.g - 0.081312 * s.b;
+  return boxStep(cb, SKIN_CB, SKIN_SOFT) * boxStep(cr, SKIN_CR, SKIN_SOFT);
+}
 
 const vec3 BONE = vec3(0.890, 0.839, 0.737);   // #E3D6BC warm ivory (enough warmth to survive the grade's neutral mute)
 const vec3 ENAMEL = vec3(0.929, 0.902, 0.824); // #EDE6D2
@@ -76,8 +98,16 @@ void main() {
     outColor = vec4(DEEP, 1.0); // mouth backing
     return;
   }
+  float alpha = 1.0;
+  if (uPart == 5 && uOccluder != 0) {
+    vec2 uv = gl_FragCoord.xy / uViewport;
+    vec2 vuv = vec2(1.0 - uv.x, 1.0 - uv.y);
+    float shirt = smoothstep(0.35, 0.65, texture(uMask, vuv).r) * (1.0 - smoothstep(0.25, 0.6, skinScore(texture(uVideo, vuv).rgb)));
+    alpha = 1.0 - shirt * smoothstep(TUCK_T.x, TUCK_T.y, vSpineT);
+    if (alpha <= 0.01) discard;
+  }
   vec3 p = vPosModel;
-  bool teeth = uPart >= 2;
+  bool teeth = uPart == 2 || uPart == 3;
   float cmPerPx = length(fwidth(p));
 
   // Albedo.
@@ -94,7 +124,7 @@ void main() {
 
   vec3 n = normalize(vNView);
   if (!gl_FrontFacing) {
-    outColor = vec4(DEEP, 1.0); // the inside of the bone, seen through a gap
+    outColor = vec4(DEEP * alpha, alpha); // the inside of the bone, seen through a gap
     return;
   }
   vec3 v = normalize(-vPosView);
@@ -112,6 +142,5 @@ void main() {
   col += KEY_TINT * sp * ao * (1.0 - pit) * (1.0 - deep);
   // Orbits and nasal cavity: deep brown-black toward the back.
   col = mix(col, DEEP, deep);
-
-  outColor = vec4(col, 1.0);
+  outColor = vec4(col * alpha, alpha);
 }

@@ -361,7 +361,141 @@ const cranium = (x, y, z) => craniumW(x, y, z)[0];
 const mandible = warped(mandibleRaw);
 const teethUpper = warped((x, y, z) => teethSdf(UP_TEETH, x, y, z));
 const teethLower = warped((x, y, z) => teethSdf(LO_TEETH, x, y, z));
-const scene = (x, y, z) => Math.min(cranium(x, y, z), mandible(x, y, z), teethUpper(x, y, z), teethLower(x, y, z));
+
+// ---------------------------------------------------------------- cervical spine
+// Seven cervical vertebrae hanging below the foramen magnum (model space, no
+// face warp): C1 (atlas, a ring with lateral masses and the widest transverse
+// processes, no body), C2 (axis: body + dens rising into the atlas ring,
+// heavy bifid spinous process), C3-C7 (rounded bodies growing downward,
+// pedicles + laminae around the canal, slanted articular pillars, transverse
+// processes with the foramen transversarium, spinous processes pointing back
+// and down, bifid up to C6, C7 the longest). Intervertebral discs fill the
+// gaps between the bodies a little recessed (stored as recess, drawn darker).
+// Total ~12.8 cm from the cranial base, a slight lordosis (forward bulge in
+// the middle) and the lower end a little further back.
+/** 2-D ellipse distance approximation (accurate near the outline). */
+function ell2(px, pz, rx, rz) {
+  const k0 = hyp2(px / rx, pz / rz), k1 = hyp2(px / (rx * rx), pz / (rz * rz));
+  return k1 < 1e-9 ? -Math.min(rx, rz) : (k0 * (k0 - 1)) / k1;
+}
+/** Midline z of the cranial base above the spine (foramen magnum region). */
+const FM_Z = -2.4;
+const SPINE_TOP_Y = (() => {
+  // lowest cranium underside over the atlas footprint, a small gap below it
+  let y = Infinity;
+  for (const [x, z] of [[0, FM_Z], [0, FM_Z + 1.0], [0, FM_Z - 1.2], [1.45, FM_Z + 0.7], [1.45, FM_Z - 0.3], [2.6, FM_Z + 0.6]]) {
+    const hit = march(cranium, [x, -25, z], [0, 1, 0]);
+    if (hit) y = Math.min(y, hit[1]);
+  }
+  return y - 0.12;
+})();
+const SPINE_LEN = 12.8;
+/** Body-centre z at height y: lordosis (forward in the middle) and the lower end further back. */
+const spineZ = (y) => {
+  const u = clamp((SPINE_TOP_Y - y) / SPINE_LEN, 0, 1);
+  return FM_Z + 1.65 + 0.55 * Math.sin(Math.PI * u) - 0.9 * u;
+};
+// Levels top -> bottom: name, half-height of the body, width scale, transverse half-span, spinous length.
+const VERTEBRAE = (() => {
+  const out = [];
+  let y = SPINE_TOP_Y - 0.55; // atlas centre (lateral masses ~1.1 cm tall)
+  out.push({ name: 'C1', yc: y, h: 0.55, s: 1, tp: 3.6, sp: 0 });
+  y -= 0.55 + 0.2 + 0.95;
+  out.push({ name: 'C2', yc: y, h: 0.95, s: 1, tp: 2.15, sp: 1.6 });
+  let prevH = 0.95;
+  const typ = [[0.64, 1.0, 2.4, 1.15], [0.66, 1.05, 2.5, 1.25], [0.68, 1.1, 2.6, 1.45], [0.7, 1.2, 2.8, 1.85], [0.72, 1.3, 3.3, 2.75]];
+  typ.forEach(([h, s, tp, sp], i) => {
+    y -= prevH + 0.5 + h; // disc ~0.5 cm
+    out.push({ name: `C${i + 3}`, yc: y, h, s, tp, sp });
+    prevH = h;
+  });
+  for (const V of out) V.zb = spineZ(V.yc);
+  return out;
+})();
+const SPINE_BOTTOM_Y = VERTEBRAE[6].yc - VERTEBRAE[6].h;
+
+/** Spinous process from the back of the arch, down and back; bifid tip (C2-C6) or a knob (C7). */
+function spinous(V, ax, ly, lz, cz) {
+  const L = V.sp;
+  const a = [0, -0.05, cz - 0.85], b = [0, -0.3 - 0.28 * L, cz - 0.85 - L];
+  let d = roundCone(ax * 1.35, ly, lz, a, b, 0.38, 0.27);
+  if (V.name === 'C7') d = smin(d, ellipsoid(ax, ly, lz, 0, b[1] - 0.05, b[2], 0.38, 0.32, 0.3), 0.2);
+  else d = smin(d, ellipsoid(ax, ly, lz, 0.26, b[1] - 0.05, b[2] + 0.05, 0.24, 0.26, 0.26), 0.15);
+  return d;
+}
+/** Body, arch, pillars, transverse and spinous processes of C2-C7 (local: ly, lz about the body centre). */
+function typicalVertebra(V, ax, ly, lz) {
+  const s = V.s, bw = 0.9 * s, bd = 0.78 * s, bh = V.h;
+  // body: rounded elliptic cylinder, slightly waisted, uncinate lips on the top sides
+  const waist = 1 - 0.06 * (1 - (ly / bh) ** 2);
+  let d = smax(ell2(ax / waist, lz / waist, bw, bd) * waist, Math.abs(ly) - bh, 0.28);
+  d = smin(d, ellipsoid(ax, ly, lz, bw * 0.82, bh - 0.02, -0.15, 0.22, 0.2, 0.42), 0.15);
+  // canal ring: pedicles + laminae
+  const cz = -bd - 0.68;
+  let ring = smax(ell2(ax, lz - cz, 1.42 * Math.sqrt(s), 1.02), -ell2(ax, lz - cz, 1.08, 0.7), 0.12);
+  ring = smax(ring, Math.abs(ly + 0.08) - 0.4, 0.18);
+  d = smin(d, ring, 0.25);
+  // articular pillars, slanted like the facets
+  d = smin(d, roundCone(ax, ly, lz, [1.32 * s, bh + 0.2, cz + 0.6], [1.32 * s, -bh - 0.2, cz - 0.05], 0.42, 0.42), 0.25);
+  // transverse processes with anterior / posterior tubercles and the foramen transversarium
+  const tip = [V.tp, -0.08, -0.7];
+  d = smin(d, roundCone(ax, ly, lz, [0.7 * s, 0.08, -0.35], tip, 0.38, 0.28), 0.3);
+  d = smin(d, ellipsoid(ax, ly, lz, tip[0] - 0.05, tip[1] - 0.05, tip[2], 0.28, 0.24, 0.42), 0.15);
+  d = ssub(d, roundCone(ax, ly, lz, [1.42 * s, 1, -0.62], [1.42 * s, -1, -0.62], 0.19, 0.19), 0.06);
+  d = smin(d, spinous(V, ax, ly, lz, cz), 0.25);
+  if (V.name === 'C2') {
+    // dens rising into the atlas ring, broad superior facets
+    d = smin(d, roundCone(ax, ly, lz, [0, bh, -0.05], [0, bh + 1.45, -0.05], 0.48, 0.3), 0.3);
+    d = smin(d, ellipsoid(ax, ly, lz, 1.2, bh - 0.05, -0.6, 0.62, 0.3, 0.6), 0.25);
+  }
+  return d;
+}
+/** C1: anterior and posterior arches around the canal, lateral masses, the widest transverse processes. */
+function atlas(V, ax, ly, lz) {
+  const cz = -1.0;
+  let ring = smax(ell2(ax, lz - cz, 1.78, 1.78), -ell2(ax, lz - cz, 1.36, 1.42), 0.12);
+  ring = smax(ring, Math.abs(ly) - 0.36, 0.15);
+  let d = ring;
+  d = smin(d, ellipsoid(ax, ly, lz, 1.45, 0, cz + 0.3, 0.62, V.h, 0.95), 0.3); // lateral masses
+  d = smin(d, ellipsoid(ax, ly, lz, 0, 0, cz + 1.78, 0.5, 0.45, 0.3), 0.2); // anterior tubercle
+  d = smin(d, ellipsoid(ax, ly, lz, 0, -0.05, cz - 1.78, 0.45, 0.36, 0.3), 0.2); // posterior tubercle
+  const tip = [V.tp, -0.05, cz + 0.05];
+  d = smin(d, roundCone(ax, ly, lz, [1.7, 0, cz + 0.2], tip, 0.42, 0.3), 0.3);
+  d = smin(d, ellipsoid(ax, ly, lz, tip[0], tip[1] - 0.03, tip[2], 0.38, 0.36, 0.48), 0.2);
+  d = ssub(d, roundCone(ax, ly, lz, [2.15, 1, cz + 0.15], [2.15, -1, cz + 0.15], 0.21, 0.21), 0.06);
+  return d;
+}
+const SPINE_BOX = { c: [0, (SPINE_TOP_Y + SPINE_BOTTOM_Y) / 2 - 0.6, FM_Z - 0.6], h: [3.9, (SPINE_TOP_Y - SPINE_BOTTOM_Y) / 2 + 1.6, 3.6] };
+/** Vertebrae only (no discs). */
+function vertebrae(x, y, z) {
+  const B = SPINE_BOX;
+  const box = rbox(x - B.c[0], y - B.c[1], z - B.c[2], B.h[0], B.h[1], B.h[2], 0.5);
+  if (box > 0.3) return box;
+  const ax = Math.abs(x);
+  let d = Infinity;
+  for (const V of VERTEBRAE) {
+    const ly = y - V.yc;
+    if (Math.abs(ly) > 3.4) { d = Math.min(d, Math.abs(ly) - 3.2); continue; }
+    d = Math.min(d, V.name === 'C1' ? atlas(V, ax, ly, z - V.zb) : typicalVertebra(V, ax, ly, z - V.zb));
+  }
+  return d;
+}
+/** Intervertebral discs between the bodies of C2-C7, slightly narrower than the bodies. */
+function discs(x, y, z) {
+  const ax = Math.abs(x);
+  let d = Infinity;
+  for (let i = 1; i < 6; i++) {
+    const A = VERTEBRAE[i], B = VERTEBRAE[i + 1];
+    const top = A.yc - A.h, bot = B.yc + B.h, yc = (top + bot) / 2, s = (A.s + B.s) / 2;
+    const ly = y - yc;
+    if (Math.abs(ly) > 1.5) { d = Math.min(d, Math.abs(ly) - 1.4); continue; }
+    const lz = z - spineZ(yc);
+    d = Math.min(d, smax(ell2(ax, lz, 0.84 * s, 0.72 * s), Math.abs(ly) - ((top - bot) / 2 + 0.12), 0.12));
+  }
+  return d;
+}
+const spine = (x, y, z) => Math.min(vertebrae(x, y, z), discs(x, y, z));
+const scene = (x, y, z) => Math.min(cranium(x, y, z), mandible(x, y, z), teethUpper(x, y, z), teethLower(x, y, z), spine(x, y, z));
 
 // ---------------------------------------------------------------- surface nets
 function gradient(f, x, y, z, e = 0.01) {
@@ -499,16 +633,19 @@ function cullHidden(m, other) {
 // ---------------------------------------------------------------- build
 const bone = (x, y, z) => Math.min(cranium(x, y, z), mandible(x, y, z));
 const PARTS = [
-  { name: 'cranium', f: cranium, env: (x, y, z) => craniumW(x, y, z)[1], bmin: [-7.8, -7.4, -12.2], bmax: [7.8, 9.8, 10.2], h: 0.3, color: [0.89, 0.84, 0.72] },
+  { name: 'cranium', f: cranium, env: (x, y, z) => craniumW(x, y, z)[1], bmin: [-7.8, -7.4, -12.2], bmax: [7.8, 9.8, 10.2], h: 0.32, color: [0.89, 0.84, 0.72] },
   { name: 'mandible', f: mandible, env: null, hiddenBy: cranium, bmin: [-6.2, -12.2, -2.2], bmax: [6.2, -1.6, 8.9], h: 0.23, color: [0.89, 0.84, 0.72] },
   { name: 'teethUpper', f: teethUpper, env: null, hiddenBy: bone, bmin: [-3.6, -7.6, 2.4], bmax: [3.6, -5.4, 8.8], h: 0.115, color: [0.93, 0.9, 0.8] },
   { name: 'teethLower', f: teethLower, env: null, hiddenBy: bone, bmin: [-3.6, -9.2, 2.4], bmax: [3.6, -6.8, 8.6], h: 0.115, color: [0.93, 0.9, 0.8] },
+  // discs marked as a shallow recess (drawn darker than the bone)
+  { name: 'spine', f: spine, env: null, recess: (x, y, z) => (discs(x, y, z) < vertebrae(x, y, z) - 0.01 ? 0.16 : 0), hiddenBy: bone, bmin: [-4.6, SPINE_BOTTOM_Y - 2.2, -8.2], bmax: [4.6, SPINE_TOP_Y + 0.7, 1.8], h: 0.31, color: [0.89, 0.84, 0.72] },
 ];
 
 const t0 = Date.now();
 const allPos = [], allNor = [], allUv = [], allIdx = [], parts = [], stats = [];
-let vbase = 0;
+let vbase = 0, spineFirstVertex = 0;
 for (const part of PARTS) {
+  if (part.name === 'spine') spineFirstVertex = vbase;
   const raw = surfaceNets(part.f, part.bmin, part.bmax, part.h);
   const m = part.hiddenBy ? cullHidden(raw, part.hiddenBy) : raw;
   const nv = m.pos.length / 3;
@@ -517,7 +654,7 @@ for (const part of PARTS) {
     const nx = m.nor[v * 3], ny = m.nor[v * 3 + 1], nz = m.nor[v * 3 + 2];
     allPos.push(x, y, z);
     allNor.push(nx, ny, nz);
-    const recess = part.env ? clamp(-part.env(x, y, z) / 4, 0, 1) : 0;
+    const recess = part.env ? clamp(-part.env(x, y, z) / 4, 0, 1) : part.recess ? part.recess(x, y, z) : 0;
     allUv.push(openness(x, y, z, nx, ny, nz), recess);
   }
   parts.push({ name: part.name, firstIndex: allIdx.length, indexCount: m.tris.length, textured: false, color: part.color });
@@ -588,7 +725,10 @@ const anchors = {
 // ---------------------------------------------------------------- write
 const n = vbase, m = allIdx.length;
 const bmin = [Infinity, Infinity, Infinity], bmax = [-Infinity, -Infinity, -Infinity];
-for (let v = 0; v < n; v++) for (let c = 0; c < 3; c++) { bmin[c] = Math.min(bmin[c], allPos[v * 3 + c]); bmax[c] = Math.max(bmax[c], allPos[v * 3 + c]); }
+// skull bounds (the spine is reported separately)
+for (let v = 0; v < spineFirstVertex; v++) for (let c = 0; c < 3; c++) { bmin[c] = Math.min(bmin[c], allPos[v * 3 + c]); bmax[c] = Math.max(bmax[c], allPos[v * 3 + c]); }
+const smin3 = [Infinity, Infinity, Infinity], smax3 = [-Infinity, -Infinity, -Infinity];
+for (let v = spineFirstVertex; v < n; v++) for (let c = 0; c < 3; c++) { smin3[c] = Math.min(smin3[c], allPos[v * 3 + c]); smax3[c] = Math.max(smax3[c], allPos[v * 3 + c]); }
 const posB = Buffer.from(new Float32Array(allPos).buffer);
 const norB = Buffer.from(new Float32Array(allNor).buffer);
 const uvB = Buffer.from(new Uint16Array(allUv.map((u) => Math.round(clamp(u, 0, 1) * 65535))).buffer);
@@ -600,7 +740,7 @@ const bin = Buffer.concat([posB, norB, uvB, idxB]);
 const header = {
   version: 2,
   units: 'cm',
-  note: 'Original procedural skull (SDF + surface nets, scripts/build-procedural-skull.mjs), +Y up, +Z front. No texture: uv.x = ambient openness 0..1 (0 = occluded crevice), uv.y = recess depth below the outer envelope / 4 cm (orbits, nasal cavity). jawHinge = midpoint of the condyle centres (jaw rotation axis is x through it).',
+  note: 'Original procedural skull (SDF + surface nets, scripts/build-procedural-skull.mjs), +Y up, +Z front. No texture: uv.x = ambient openness 0..1 (0 = occluded crevice), uv.y = recess depth below the outer envelope / 4 cm (orbits, nasal cavity; 0.16 on the intervertebral discs of the spine). bounds: the skull without the spine; spine.top / spine.bottom: the axis ends of the cervical column (model cm). jawHinge = midpoint of the condyle centres (jaw rotation axis is x through it).',
   vertexCount: n,
   indexCount: m,
   indexType: 'uint16',
@@ -609,6 +749,7 @@ const header = {
   parts,
   bounds: { min: r3(bmin), max: r3(bmax) },
   anchors,
+  spine: { top: r3([0, SPINE_TOP_Y, spineZ(SPINE_TOP_Y)]), bottom: r3([0, SPINE_BOTTOM_Y, spineZ(SPINE_BOTTOM_Y)]), bounds: { min: r3(smin3), max: r3(smax3) } },
 };
 writeFileSync(join(OUT, 'skull.bin'), bin);
 writeFileSync(join(OUT, 'skull.json'), JSON.stringify(header, null, 1) + '\n');

@@ -6,7 +6,8 @@ precision highp float;
 // crisp sunburst of alternating light / dark rays from that centre, bold
 // 45-degree orange halftone dots that grow toward the edges, and the room
 // only as faint flat posterized shapes tinted toward deep orange (never
-// grey, so the field stays vibrant). Ink comes from the figure's outlines. Everything is evaluated per output pixel with analytic AA, so it
+// grey, so the field stays vibrant; the person's own pixels are not room).
+// Ink comes from the figure's outlines. Everything is evaluated per output pixel with analytic AA, so it
 // stays crisp. Opaque. The shared grade adds the misregistration.
 // uv: x right, y up. halftone.glsl is inserted after the header.
 
@@ -19,6 +20,8 @@ uniform float uRays;       // sunburst ray count (comicMath.SUNBURST_RAYS)
 uniform vec3 uCore;        // centre yellow
 uniform vec3 uEdge;        // edge orange-yellow
 uniform vec3 uDot;         // halftone dot orange
+uniform sampler2D uMask;   // person mask (unmirrored, top-row-first)
+uniform int uHasMask;      // 1 with a segmenter: the person is not part of the room
 in vec2 vUv;
 out vec4 outColor;
 
@@ -76,6 +79,15 @@ void main() {
   float y = roomLuma(vUv);
   float b1 = band(y, ROOM_EDGES.x), b2 = band(y, ROOM_EDGES.y);
   float k = mix(mix(ROOM_TINT.x, ROOM_TINT.y, b1), ROOM_TINT.z, b2);
+  // No room shapes where the person is (hidden hair / neck would show as dark
+  // shapes behind the skull); the mask is grown by a few px to catch its fringe.
+  if (uHasMask != 0) {
+    vec2 mv = vec2(1.0 - vUv.x, 1.0 - vUv.y), o = 1.5 * uQTexel;
+    float m = texture(uMask, mv).r;
+    m = max(m, max(texture(uMask, mv + vec2(o.x, 0.0)).r, texture(uMask, mv - vec2(o.x, 0.0)).r));
+    m = max(m, max(texture(uMask, mv + vec2(0.0, o.y)).r, texture(uMask, mv - vec2(0.0, o.y)).r));
+    k *= 1.0 - smoothstep(0.15, 0.45, m);
+  }
   col = mix(col, uDot * ROOM_DEEP, k);
 
   outColor = vec4(clamp(col, 0.0, 1.0), 1.0);
