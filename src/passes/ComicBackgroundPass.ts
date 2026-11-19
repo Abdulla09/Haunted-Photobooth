@@ -5,7 +5,7 @@ import { GlState } from '../gl/GlState.ts';
 import { Program } from '../gl/Program.ts';
 import { Quad } from '../gl/Quad.ts';
 import { disposeTarget, type Target } from '../gl/Targets.ts';
-import { SPIDER_VEC3 } from '../app/palette.ts';
+import { PALETTE_VEC3 } from '../app/palette.ts';
 import vert from '../shaders/fullscreen.vert.glsl?raw';
 import halftoneSrc from '../shaders/halftone.glsl?raw';
 import bgFrag from '../shaders/comic_bg.frag.glsl?raw';
@@ -93,9 +93,9 @@ export class ComicBackgroundPass implements RenderPass {
     p.setFloat('uCenter', this.center);
     p.setFloat('uCell', halftoneCellPx(res[1]) * BG_CELL_SCALE);
     p.setFloat('uRays', SUNBURST_RAYS);
-    p.setFloat('uCore', SPIDER_VEC3.yellow);
-    p.setFloat('uEdge', SPIDER_VEC3.orange);
-    p.setFloat('uDot', SPIDER_VEC3.dotOrange);
+    p.setFloat('uCore', PALETTE_VEC3.yellow);
+    p.setFloat('uEdge', PALETTE_VEC3.orange);
+    p.setFloat('uDot', PALETTE_VEC3.dotOrange);
     this.quad.draw();
     gl.bindTexture(gl.TEXTURE_2D, null);
   }

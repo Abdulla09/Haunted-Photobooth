@@ -3,7 +3,7 @@ import { withIncludes } from '../gl/glslInclude.ts';
 import { GlState } from '../gl/GlState.ts';
 import { Program } from '../gl/Program.ts';
 import { Quad } from '../gl/Quad.ts';
-import { SPIDER_VEC3 } from '../app/palette.ts';
+import { PALETTE_VEC3 } from '../app/palette.ts';
 import vert from '../shaders/fullscreen.vert.glsl?raw';
 import compositeFrag from '../shaders/portal_composite.frag.glsl?raw';
 import pointInQuadSrc from '../shaders/point_in_quad.glsl?raw';
@@ -64,9 +64,9 @@ export class PortalCompositePass implements RenderPass {
     }
     // filmFrame offset is already in px with GL orientation (as comic_grade uses it before uTexel).
     p.setFloat('uOffset', this.film.offset);
-    p.setFloat('uRed', SPIDER_VEC3.red);
-    p.setFloat('uCyan', SPIDER_VEC3.cyan);
-    p.setFloat('uWhite', SPIDER_VEC3.white);
+    p.setFloat('uRed', PALETTE_VEC3.printRed);
+    p.setFloat('uCyan', PALETTE_VEC3.cyan);
+    p.setFloat('uWhite', PALETTE_VEC3.white);
     this.quad.draw();
     gl.bindTexture(gl.TEXTURE_2D, null);
     gl.activeTexture(gl.TEXTURE0);

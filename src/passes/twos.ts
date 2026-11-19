@@ -1,4 +1,4 @@
-/** "On twos": the comic scene animates at 12 fps like the film. */
+/** "On twos": the comic scene animates at 12 fps like hand-drawn animation. */
 export const TWOS_FPS = 12;
 
 /** Index of the 12 fps frame containing `nowMs` (floor(nowMs / (1000 / 12))). */

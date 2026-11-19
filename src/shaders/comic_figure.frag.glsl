@@ -1,13 +1,13 @@
 #version 300 es
 precision highp float;
 
-// Comic-styled person (Spider-Verse look), premultiplied over the room
+// Comic-styled person (halftone comic style), premultiplied over the room
 // inside the person mask (full frame without a segmenter, no outline).
 // The real camera image, in colour:
 //   - brightness normalized to the person's luminance range, plus a little
 //     key light from the upper left on a pseudo-normal (blurred mask gradient);
 //   - posterized to 4 flat tones with ~1 px soft steps, the hue kept but
-//     slightly desaturated, the darkest tone pushed toward navy so the red
+//     slightly desaturated, the darkest tone pushed toward navy so the
 //     head pops;
 //   - a fine 45-degree halftone (darker dots) in the midtone band;
 //   - thin black ink lines on luminance edges (full-res Sobel) and a 1.5 px

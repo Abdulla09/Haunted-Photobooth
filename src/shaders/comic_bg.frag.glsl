@@ -1,7 +1,7 @@
 #version 300 es
 precision highp float;
 
-// Bright comic background (Spider-Verse panel): a saturated yellow field,
+// Bright comic background (comic panel): a saturated yellow field,
 // brightest behind the head and warming to orange-yellow at the edges, a
 // crisp sunburst of alternating light / dark rays from that centre, bold
 // 45-degree orange halftone dots that grow toward the edges, and the room

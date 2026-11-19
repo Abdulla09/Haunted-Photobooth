@@ -2,7 +2,7 @@ import type { GlContext } from '../gl/GlContext.ts';
 import { GlState } from '../gl/GlState.ts';
 import { Program } from '../gl/Program.ts';
 import { Quad } from '../gl/Quad.ts';
-import { SPIDER_VEC3 } from '../app/palette.ts';
+import { PALETTE_VEC3 } from '../app/palette.ts';
 import vert from '../shaders/fullscreen.vert.glsl?raw';
 import gradeFrag from '../shaders/comic_grade.frag.glsl?raw';
 import { filmFrame, type FilmFrame } from './filmMath.ts';
@@ -48,8 +48,8 @@ export class ComicGradePass implements RenderPass {
     p.setFloat('uTexel', [1 / dst.w, 1 / dst.h]);
     p.setFloat('uOffset', this.film.offset);
     p.setInt('uSeed', this.film.seed);
-    p.setFloat('uNavy', SPIDER_VEC3.navy);
-    p.setFloat('uPaper', SPIDER_VEC3.paper);
+    p.setFloat('uNavy', PALETTE_VEC3.navy);
+    p.setFloat('uPaper', PALETTE_VEC3.paper);
     this.quad.draw();
     gl.bindTexture(gl.TEXTURE_2D, null);
   }

@@ -5,7 +5,7 @@ import { GlState } from '../gl/GlState.ts';
 import { Program } from '../gl/Program.ts';
 import { Quad } from '../gl/Quad.ts';
 import { createTarget, disposeTarget, type Target } from '../gl/Targets.ts';
-import { SPIDER_VEC3 } from '../app/palette.ts';
+import { PALETTE_VEC3 } from '../app/palette.ts';
 import vert from '../shaders/fullscreen.vert.glsl?raw';
 import blurFrag from '../shaders/blur9.frag.glsl?raw';
 import halftoneSrc from '../shaders/halftone.glsl?raw';
@@ -180,9 +180,9 @@ export class ComicFigurePass implements RenderPass {
     p.setFloat('uLightDir', LIGHT_DIR);
     p.setFloat('uCell', halftoneCellPx(oh));
     p.setInt('uHasSegmenter', frame.hasSegmenter ? 1 : 0);
-    p.setFloat('uInk', SPIDER_VEC3.ink);
-    p.setFloat('uNavy', SPIDER_VEC3.navy);
-    p.setFloat('uPaper', SPIDER_VEC3.paper);
+    p.setFloat('uInk', PALETTE_VEC3.ink);
+    p.setFloat('uNavy', PALETTE_VEC3.navy);
+    p.setFloat('uPaper', PALETTE_VEC3.paper);
     // Head zone (hair, ears beside the mask) -> background; the mask covers the face.
     const zone = frame.face.valid && frame.hasSegmenter ? hairZone(frame.face.landmarks, ow / oh) : null;
     p.setInt('uZoneOn', zone ? 1 : 0);
