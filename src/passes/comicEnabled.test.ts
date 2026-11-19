@@ -4,7 +4,7 @@ import { ComicBackgroundPass } from './ComicBackgroundPass.ts';
 import { ComicFigurePass } from './ComicFigurePass.ts';
 import { ComicGradePass } from './ComicGradePass.ts';
 import type { FrameState } from './Pass.ts';
-import { SpiderMaskPass } from './SpiderMaskPass.ts';
+import { SkullPass } from './SkullPass.ts';
 
 // Requirements 12.8, 12.9: comic scene enabled() rules, passes constructed without init().
 
@@ -19,8 +19,8 @@ function stubFrame(faceValid: boolean): FrameState {
   } as unknown as FrameState;
 }
 
-/** Sets SpiderMaskPass's private asset-ready flag (normally set after the asset uploads). */
-function setReady(pass: SpiderMaskPass, ready: boolean): void {
+/** Sets SkullPass's private asset-ready flag (normally set after the asset uploads). */
+function setReady(pass: SkullPass, ready: boolean): void {
   (pass as unknown as { ready: boolean }).ready = ready;
 }
 
@@ -34,20 +34,20 @@ describe('comic pass enabled()', () => {
     }
   });
 
-  it('SpiderMaskPass is disabled before its asset is ready, even with a valid face', () => {
-    const pass = new SpiderMaskPass();
+  it('SkullPass is disabled before its asset is ready, even with a valid face', () => {
+    const pass = new SkullPass();
     expect(pass.enabled(stubFrame(true))).toBe(false);
     expect(pass.enabled(stubFrame(false))).toBe(false);
   });
 
-  it('SpiderMaskPass is disabled when ready but face.valid is false', () => {
-    const pass = new SpiderMaskPass();
+  it('SkullPass is disabled when ready but face.valid is false', () => {
+    const pass = new SkullPass();
     setReady(pass, true);
     expect(pass.enabled(stubFrame(false))).toBe(false);
   });
 
-  it('SpiderMaskPass is enabled when ready and face.valid is true', () => {
-    const pass = new SpiderMaskPass();
+  it('SkullPass is enabled when ready and face.valid is true', () => {
+    const pass = new SkullPass();
     setReady(pass, true);
     expect(pass.enabled(stubFrame(true))).toBe(true);
   });

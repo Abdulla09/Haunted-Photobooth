@@ -5,7 +5,7 @@ import { ComicGradePass } from './ComicGradePass.ts';
 import { FeedPass } from './FeedPass.ts';
 import type { FrameState, RenderPass } from './Pass.ts';
 import { PortalCompositePass } from './PortalCompositePass.ts';
-import { SpiderMaskPass } from './SpiderMaskPass.ts';
+import { SkullPass } from './SkullPass.ts';
 import { shouldRenderTwos, twosIndex } from './twos.ts';
 
 /** Injectable for tests (spy passes); defaults to the real pass instances. */
@@ -26,8 +26,8 @@ export function defaultPasses(): PipelinePasses {
     // background effect is off), then the figure, into the monster target.
     background: new ComicBackgroundPass((f) => f.targets.monster),
     figure: new ComicFigurePass((f) => f.targets.monster),
-    // 3D Spider-Man mask with its lenses on the tracked face (needs a tracked face).
-    mask: new SpiderMaskPass((f) => f.targets.monster),
+    // 3D skull on the tracked face, jaw following the mouth (needs a tracked face).
+    mask: new SkullPass((f) => f.targets.monster),
     // Print grade of the monster target into the grade target.
     grade: new ComicGradePass(),
     composite: new PortalCompositePass(),
@@ -37,7 +37,7 @@ export function defaultPasses(): PipelinePasses {
 /**
  * Holds fixed ordered pass lists. While the portal is closed only the feed
  * runs, straight to the default framebuffer. While it is active (opening,
- * open, closing) the comic scene (background, figure, Spider-Man mask into
+ * open, closing) the comic scene (background, figure, skull into
  * targets.monster, then the print grade into targets.grade) runs "on twos":
  * only when the 12 fps frame index changes, on the frame the portal opens,
  * after a resize or after a background toggle; otherwise targets.grade is

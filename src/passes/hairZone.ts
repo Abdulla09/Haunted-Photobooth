@@ -1,8 +1,8 @@
 /*
  * Head zone: the region around the tracked face where person pixels are
  * treated as background by ComicFigurePass (hair, ears and the neck beside
- * the jaw are not covered by the Spider-Man mask; SpiderMaskPass draws the
- * mask on top of the hole).
+ * the jaw are not covered by the skull; SkullPass draws the skull on top of
+ * the hole).
  *
  * Coordinates: mirrored landmark space (x right, y down, normalized) with x
  * scaled by the frame aspect so the shape is round on screen. The face frame

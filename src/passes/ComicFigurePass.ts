@@ -15,7 +15,7 @@ import { blur9Sigma, halftoneCellPx } from './comicMath.ts';
 import { hairZone } from './hairZone.ts';
 import { DEFAULT_LUM_RANGE, lumRangeFromSamples, smoothRange, type LumRange } from './lumStats.ts';
 import type { FrameState, RenderPass } from './Pass.ts';
-import { LIGHT_DIR } from './SpiderMaskPass.ts';
+import { LIGHT_DIR } from './SkullPass.ts';
 
 /** Mask blur for the pseudo-normal: two blur9 rounds at 1/4 res, outermost tap per round. */
 const MASK_BLUR_RADIUS = 0.035;
@@ -38,7 +38,7 @@ const STATS_SMOOTHING = 0.35;
 /**
  * Comic-styled person (comic_figure.frag.glsl), premultiplied over the room
  * inside the person mask (full frame without a segmenter). The head itself
- * is covered by SpiderMaskPass.
+ * is covered by SkullPass.
  *
  * The person luminance range comes from a 32x32 luminance+mask target read
  * back asynchronously (pixel-pack buffer + fence, at most ~5 Hz), so the

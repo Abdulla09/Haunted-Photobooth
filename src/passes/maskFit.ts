@@ -1,15 +1,17 @@
 /*
- * Spider-Man mask model (public/models/spider_mask.*) -> MediaPipe canonical
- * face space (cm; +x toward the subject's left, +y up, +z out of the face).
+ * Procedural skull (public/models/skull.*) -> MediaPipe canonical face space
+ * (cm; +x toward the subject's left, +y up, +z out of the face).
  *
- * The asset header carries four anchors on the model (the lens centroids,
- * the nose tip, the chin). They are mapped
- * onto the canonical face model's eye centres (midpoints of 33/133 and
- * 263/362), nose tip (1) and chin (152) by a weighted least-squares
- * similarity (Horn's quaternion method: uniform scale, proper rotation,
- * translation). The result is then inflated about the head centre so the
- * mask sits just outside the real face, nudged by a small offset and
- * squeezed horizontally so the model's lenses sit over the user's eyes.
+ * The skull's anchors (orbit centres at the rim plane, the lower end of the
+ * nasal bones, the bite line, the menton) are bone points; the canonical face
+ * model's landmarks are on the skin. Each bone anchor is therefore mapped
+ * onto a target in canonical space: the matching skin landmark moved back
+ * (and for the nose up) by a typical soft-tissue offset, so the skull sits
+ * the way a real skull sits under the face: orbits over the eyes, the nasal
+ * aperture over the nose, the bite near the mouth line, the jaw at the chin.
+ * The weighted least-squares similarity (Horn's quaternion method: uniform
+ * scale, proper rotation, translation) is then inflated about a point inside
+ * the head so the skull covers the real head, and nudged by a small offset.
  */
 
 export type V3 = readonly [number, number, number];
@@ -21,47 +23,62 @@ export const CANONICAL_ANCHORS = {
   /** Subject's right eye: midpoint of 33 / 133. */
   eyeR: [-3.1511455, 2.624618, 3.465663] as V3,
   noseTip: [0, -1.126865, 7.475604] as V3,
+  /** Mouth line: between the lips (approximate midpoint of 13 / 14). */
+  mouth: [0, -4.45, 5.75] as V3,
   chin: [0, -9.403378, 4.264492] as V3,
 };
 
-export interface MaskAnchors {
+/** Skull anchors (asset header, model cm). jawHinge: the mandible's rotation axis is x through it. */
+export interface SkullAnchors {
   eyeL: V3;
   eyeR: V3;
+  /** Lower end of the nasal bones (top of the nasal aperture). */
   noseTip: V3;
+  /** Bite line at the incisors. */
+  mouth: V3;
+  /** Menton. */
   chin: V3;
+  jawHinge: V3;
 }
+
+export type FitKey = 'eyeL' | 'eyeR' | 'noseTip' | 'mouth' | 'chin';
+const KEYS: readonly FitKey[] = ['eyeL', 'eyeR', 'noseTip', 'mouth', 'chin'];
 
 /** Tunables of the fit. */
 export const MASK_FIT = {
+  /** Least-squares weights: the orbits over the eyes matter most; the nose target is the least certain. */
+  weights: { eyeL: 2, eyeR: 2, noseTip: 0.5, mouth: 1, chin: 1 } as Record<FitKey, number>,
   /**
-   * Least-squares weights. The lens centroids sit wider apart than human
-   * eyes; weighting them more would only shrink the head, so the eyes weigh
-   * the same as the nose / chin and xScale lines the lenses up.
+   * Bone target minus skin landmark, canonical cm. The orbit centres sit at
+   * the eye corners' depth; the end of the nasal bones ~2 cm above and ~2.8 cm
+   * behind the flesh nose tip; the incisors ~1.2 cm behind the lips; the
+   * menton ~1 cm above and behind the skin chin (the inflation moves it back
+   * down onto the chin).
    */
-  weights: { eyeL: 1, eyeR: 1, noseTip: 1, chin: 1 },
-  /** Uniform growth about INFLATE_CENTER so the fabric covers the real head (hair, ears). */
-  inflate: 0.15,
-  /** Horizontal squeeze about the face's centre line (canonical x), applied last; 1 = none. */
+  softTissue: {
+    eyeL: [0, 0, 0] as V3,
+    eyeR: [0, 0, 0] as V3,
+    noseTip: [0, 2.05, -2.8] as V3,
+    mouth: [0, 0.3, -1.25] as V3,
+    chin: [0, 1.0, -0.5] as V3,
+  } as Record<FitKey, V3>,
+  /** Uniform growth about inflateCenter so the skull covers the real head (forehead, temples). */
+  inflate: 0.1,
+  /** Horizontal scale about the face's centre line (canonical x), applied last; 1 = none. */
   xScale: 1,
-  /**
-   * The model's lens centroids sit wider apart than human eyes, more so on
-   * the inflated head. The whole mask (head, glass and frames alike, so the
-   * lenses stay in their sockets) is squeezed toward the centre line on its
-   * front so the lens centroids land at this |x| (canonical cm; the eyes are
-   * at 3.15, the lenses are ~4 cm wide after the squeeze) ...
-   */
-  lensEyeX: 3.7,
-  /**
-   * ... with a squeeze that ramps in (smoothstep) over this canonical z range:
-   * none behind z0 (the sides and back keep the head's width), full in front
-   * of z1 (the lens glass sits at z ~2.7..7.2).
-   */
-  warpZ: [0.5, 3.5] as readonly [number, number],
-  /** Inflation centre, canonical cm (inside the head, the hat's head proxy centre). */
-  inflateCenter: [0, 1, -6.5] as V3,
+  /** Inflation centre, canonical cm (inside the head, at eye height so the orbits stay on the eyes). */
+  inflateCenter: [0, 1.5, -3] as V3,
   /** Final nudge in canonical space, cm. */
   offset: [0, 0, 0] as V3,
+  /** Mandible rotation about the hinge axis at jawOpen = 1, radians (opening: chin down and back). */
+  jawMaxRad: (22 * Math.PI) / 180,
 };
+
+/** Where a skull anchor should land in canonical space (before inflation). */
+export function fitTarget(key: FitKey, fit = MASK_FIT): [number, number, number] {
+  const p = CANONICAL_ANCHORS[key], d = fit.softTissue[key];
+  return [p[0] + d[0], p[1] + d[1], p[2] + d[2]];
+}
 
 export interface Similarity {
   scale: number;
@@ -170,19 +187,17 @@ export function applySimilarity(f: Similarity, p: V3): [number, number, number] 
   return o;
 }
 
-const KEYS = ['eyeL', 'eyeR', 'noseTip', 'chin'] as const;
-
 /** The anchor fit (no inflation): model cm -> canonical face cm. */
-export function fitMaskAnchors(anchors: MaskAnchors, fit = MASK_FIT): Similarity {
+export function fitMaskAnchors(anchors: SkullAnchors, fit = MASK_FIT): Similarity {
   return fitSimilarity(
     KEYS.map((k) => anchors[k]),
-    KEYS.map((k) => CANONICAL_ANCHORS[k]),
+    KEYS.map((k) => fitTarget(k, fit)),
     KEYS.map((k) => fit.weights[k]),
   );
 }
 
-/** The full model -> canonical matrix (column-major 4x4): fit, inflation about the head centre, offset, x squeeze. */
-export function maskFitMatrix(anchors: MaskAnchors, fit = MASK_FIT, out: Float32Array = new Float32Array(16)): Float32Array {
+/** The full model -> canonical matrix (column-major 4x4): fit, inflation about the head centre, offset, x scale. */
+export function maskFitMatrix(anchors: SkullAnchors, fit = MASK_FIT, out: Float32Array = new Float32Array(16)): Float32Array {
   const f = fitMaskAnchors(anchors, fit);
   const g = 1 + fit.inflate;
   const c = fit.inflateCenter;
@@ -203,34 +218,18 @@ export function fitPoint(m: ArrayLike<number>, p: V3): [number, number, number] 
   return [0, 1, 2].map((r) => m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r]) as [number, number, number];
 }
 
+/** Mandible angle for a jawOpen score (clamped 0..1; non-finite = closed). */
+export function jawAngle(jawOpen: number, fit = MASK_FIT): number {
+  return Number.isFinite(jawOpen) ? Math.min(Math.max(jawOpen, 0), 1) * fit.jawMaxRad : 0;
+}
+
 /**
- * Front squeeze for the vertex shader (canonical cm): [k, z0, z1, 0]. Every
- * mask vertex (all parts) gets x *= s(z), s = mix(1, k, smoothstep(z0, z1, z)),
- * with k chosen so the fitted lens centroid lands at |x| = lensEyeX (never
- * widens: k <= 1). Applied to the whole mesh, the lenses keep their sockets.
+ * Rotates a model point about the x axis through `hinge` by `angle` (the
+ * vertex shader's jaw formula): y' = y cos - z sin, z' = y sin + z cos
+ * relative to the hinge; positive opens (chin down and back).
  */
-export function eyeWarp(anchors: MaskAnchors, fitMatrix: ArrayLike<number>, fit = MASK_FIT): [number, number, number, number] {
-  const c = fitPoint(fitMatrix, anchors.eyeL);
-  const [z0, z1] = fit.warpZ;
-  const t = smoothstep(z0, z1, c[2]);
-  const ax = Math.abs(c[0]);
-  const target = Math.min(ax, fit.lensEyeX);
-  // Solve mix(1, k, t) * ax = target for k (t = 1 for the real asset).
-  const k = t > 1e-6 ? 1 - (1 - target / ax) / t : 1;
-  return [Math.max(k, 0.05), z0, z1, 0];
-}
-
-function smoothstep(a: number, b: number, x: number): number {
-  const u = Math.min(Math.max((x - a) / (b - a), 0), 1);
-  return u * u * (3 - 2 * u);
-}
-
-/** The squeeze factor s(z) of eyeWarp at canonical z (the shader's formula). */
-export function warpScale(z: number, w: readonly [number, number, number, number]): number {
-  return 1 + (w[0] - 1) * smoothstep(w[1], w[2], z);
-}
-
-/** A canonical point after the eyeWarp squeeze. */
-export function warpPoint(p: V3, w: readonly [number, number, number, number]): [number, number, number] {
-  return [p[0] * warpScale(p[2], w), p[1], p[2]];
+export function rotateJaw(p: V3, hinge: V3, angle: number): [number, number, number] {
+  const c = Math.cos(angle), s = Math.sin(angle);
+  const y = p[1] - hinge[1], z = p[2] - hinge[2];
+  return [p[0], hinge[1] + y * c - z * s, hinge[2] + y * s + z * c];
 }

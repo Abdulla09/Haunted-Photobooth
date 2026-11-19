@@ -29,7 +29,7 @@ uniform vec3 uInk;
 uniform vec3 uNavy;
 uniform vec3 uPaper;
 // Head zone (hairZone.ts): person pixels inside it become background (hair,
-// ears beside the Spider-Man mask). p = (uv.x * aspect, 1 - uv.y), d = p - centre,
+// ears beside the skull). p = (uv.x * aspect, 1 - uv.y), d = p - centre,
 // q = (dot(d, U), dot(d, V)); inside: |q| < 1 and q.y > cut.
 uniform int uZoneOn;
 uniform vec2 uZoneCenter;
