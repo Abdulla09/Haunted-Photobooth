@@ -1,4 +1,4 @@
-// Software preview of public/models/skull.* (front, 3/4, side and a 3/4 from
+// Software preview of public/models/skull.* (or PMODEL=pumpkin: public/models/pumpkin.*; front, 3/4, side and a 3/4 from
 // below), Lambert key light from the upper left + the per-vertex cavity
 // values in the UV channel. Development aid only; output goes outside the repo.
 //
@@ -10,8 +10,9 @@ import { PNG } from 'pngjs';
 const ROOT = join(import.meta.dirname, '..');
 const out = process.argv[2];
 if (!out) throw new Error('usage: node scripts/preview-skull.mjs <out.png>');
-const header = JSON.parse(readFileSync(join(ROOT, 'public/models/skull.json'), 'utf8'));
-const buf = readFileSync(join(ROOT, 'public/models/skull.bin'));
+const MODEL = process.env.PMODEL ?? 'skull';
+const header = JSON.parse(readFileSync(join(ROOT, `public/models/${MODEL}.json`), 'utf8'));
+const buf = readFileSync(join(ROOT, `public/models/${MODEL}.bin`));
 const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
 const L = header.layout;
 const pos = new Float32Array(ab, L.positions.byteOffset, L.positions.byteLength / 4);

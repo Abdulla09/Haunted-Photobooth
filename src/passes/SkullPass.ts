@@ -1,26 +1,22 @@
 import type { GlContext } from '../gl/GlContext.ts';
-import { GlState } from '../gl/GlState.ts';
+import { MsaaMeshLayer } from '../gl/MsaaMeshLayer.ts';
 import { Program } from '../gl/Program.ts';
-import { Quad } from '../gl/Quad.ts';
-import { createTarget, disposeTarget, type Target } from '../gl/Targets.ts';
-import fullscreenVert from '../shaders/fullscreen.vert.glsl?raw';
+import type { Target } from '../gl/Targets.ts';
 import skullVert from '../shaders/skull.vert.glsl?raw';
 import skullFrag from '../shaders/skull.frag.glsl?raw';
-import compositeFrag from '../shaders/mesh_composite.frag.glsl?raw';
 import skinClothSrc from '../shaders/skin_cloth.glsl?raw';
 import { withIncludes } from '../gl/glslInclude.ts';
 import { clothSamplePoints, NO_CLOTH_POINTS } from './clothTone.ts';
 import { headZone } from './headZone.ts';
 import { FACE_FAR, FACE_FOVY_RAD, FACE_NEAR, normalMat3, perspectiveMat4 } from './faceProjection.ts';
-import { loadSkullAsset, type MaskAsset, type MaskPart } from './maskAsset.ts';
+import { loadSkullAsset, type MaskAsset, type MaskPart, type MaskPartName } from './maskAsset.ts';
 import { jawAngle, maskFitMatrix } from './maskFit.ts';
 import { spineBodyMatrix } from './spineBlend.ts';
 import type { FrameState, RenderPass } from './Pass.ts';
 
 /** Key light from the upper left, toward the viewer (view space). */
 export const LIGHT_DIR = normalize3([-0.55, 0.65, 0.5]);
-const MSAA_SAMPLES = 4;
-const PART_ID = { cranium: 0, mandible: 1, teethUpper: 2, teethLower: 3, spine: 5 } as const;
+const PART_ID: Partial<Record<MaskPartName, number>> = { cranium: 0, mandible: 1, teethUpper: 2, teethLower: 3, spine: 5 };
 /** uPart of the mouth backing plate. */
 const PART_MOUTH = 4;
 /**
@@ -56,8 +52,7 @@ export class SkullPass implements RenderPass {
   readonly name = 'skull';
   private ctx!: GlContext;
   private program!: Program;
-  private composite!: Program;
-  private quad!: Quad;
+  private layer!: MsaaMeshLayer;
   private vao: WebGLVertexArrayObject | null = null;
   private plateVao: WebGLVertexArrayObject | null = null;
   private buffers: WebGLBuffer[] = [];
@@ -73,12 +68,6 @@ export class SkullPass implements RenderPass {
   private readonly fitNormal = new Float32Array(9);
   private readonly faceNormal = new Float32Array(9);
   private readonly proj = new Float32Array(16);
-  private msFbo: WebGLFramebuffer | null = null;
-  private msColor: WebGLRenderbuffer | null = null;
-  private msDepth: WebGLRenderbuffer | null = null;
-  private resolve: Target | null = null;
-  private fbW = 0;
-  private fbH = 0;
   private readonly pickTarget: (frame: FrameState) => Target | null;
 
   constructor(pickTarget: (frame: FrameState) => Target | null = () => null) {
@@ -89,8 +78,7 @@ export class SkullPass implements RenderPass {
     this.ctx = ctx;
     const gl = ctx.gl;
     this.program = new Program(gl, skullVert, withIncludes(skullFrag, skinClothSrc), 'skull');
-    this.composite = new Program(gl, fullscreenVert, compositeFrag, 'mesh_composite');
-    this.quad = new Quad(gl);
+    this.layer = new MsaaMeshLayer(gl, 'skull');
     loadSkullAsset()
       .then((asset) => {
         if (!this.disposed) this.upload(asset);
@@ -157,42 +145,6 @@ export class SkullPass implements RenderPass {
     return this.ready && frame.face.valid;
   }
 
-  private ensureBuffers(w: number, h: number): void {
-    if (this.msFbo && w === this.fbW && h === this.fbH) return;
-    this.freeBuffers();
-    const gl = this.ctx.gl;
-    const samples = Math.min(MSAA_SAMPLES, gl.getParameter(gl.MAX_SAMPLES) as number);
-    this.msColor = gl.createRenderbuffer();
-    this.msDepth = gl.createRenderbuffer();
-    this.msFbo = gl.createFramebuffer();
-    if (!this.msColor || !this.msDepth || !this.msFbo) throw new Error('skull: failed to allocate framebuffer');
-    gl.bindRenderbuffer(gl.RENDERBUFFER, this.msColor);
-    gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.RGBA8, w, h);
-    gl.bindRenderbuffer(gl.RENDERBUFFER, this.msDepth);
-    gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.DEPTH_COMPONENT24, w, h);
-    gl.bindRenderbuffer(gl.RENDERBUFFER, null);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.msFbo);
-    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, this.msColor);
-    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, this.msDepth);
-    const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    if (status !== gl.FRAMEBUFFER_COMPLETE) throw new Error(`skull: framebuffer incomplete 0x${status.toString(16)}`);
-    this.resolve = createTarget(gl, w, h);
-    this.fbW = w;
-    this.fbH = h;
-  }
-
-  private freeBuffers(): void {
-    const gl = this.ctx.gl;
-    if (this.msFbo) gl.deleteFramebuffer(this.msFbo);
-    if (this.msColor) gl.deleteRenderbuffer(this.msColor);
-    if (this.msDepth) gl.deleteRenderbuffer(this.msDepth);
-    if (this.resolve) disposeTarget(gl, this.resolve);
-    this.msFbo = this.msColor = this.msDepth = null;
-    this.resolve = null;
-    this.fbW = this.fbH = 0;
-  }
-
   render(frame: FrameState): void {
     const gl = this.ctx.gl;
     if (!this.vao) return;
@@ -204,23 +156,11 @@ export class SkullPass implements RenderPass {
     const target = this.pickTarget(frame);
     const w = target ? target.w : frame.size.w;
     const h = target ? target.h : frame.size.h;
-    this.ensureBuffers(w, h);
-    const resolve = this.resolve!;
     perspectiveMat4(FACE_FOVY_RAD, w / h, FACE_NEAR, FACE_FAR, this.proj);
     const jaw = jawAngle(frame.face.blend.jawOpen);
 
-    // 1. Mesh into the MSAA buffer (depth test, no culling).
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.msFbo);
-    gl.viewport(0, 0, w, h);
-    gl.disable(gl.BLEND);
-    gl.disable(gl.SCISSOR_TEST);
-    gl.disable(gl.CULL_FACE);
-    gl.colorMask(true, true, true, true);
-    gl.depthMask(true);
-    gl.clearColor(0, 0, 0, 0);
-    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    gl.enable(gl.DEPTH_TEST);
-    gl.depthFunc(gl.LEQUAL);
+    // Mesh into the MSAA layer (depth test, no culling), then resolve + composite.
+    this.layer.begin(w, h);
 
     const p = this.program;
     p.use();
@@ -266,29 +206,7 @@ export class SkullPass implements RenderPass {
     gl.bindTexture(gl.TEXTURE_2D, null);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, null);
-    gl.disable(gl.DEPTH_TEST);
-    gl.depthFunc(gl.LESS);
-
-    // 2. Resolve the MSAA colour.
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.msFbo);
-    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, resolve.fbo);
-    gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-
-    // 3. Composite premultiplied into the destination.
-    GlState.begin(gl, target, 'premultiplied', frame.size);
-    const c = this.composite;
-    c.use();
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, resolve.tex);
-    c.setInt('uLayer', 0);
-    this.quad.draw();
-
-    // Back to the baseline.
-    gl.bindTexture(gl.TEXTURE_2D, null);
-    gl.bindVertexArray(null);
-    gl.disable(gl.BLEND);
-    gl.blendFunc(gl.ONE, gl.ZERO);
+    this.layer.end(target, frame.size);
   }
 
   resize(_w: number, _h: number): void {}
@@ -297,7 +215,6 @@ export class SkullPass implements RenderPass {
     this.disposed = true;
     if (!this.ctx) return;
     const gl = this.ctx.gl;
-    this.freeBuffers();
     if (this.vao) gl.deleteVertexArray(this.vao);
     if (this.plateVao) gl.deleteVertexArray(this.plateVao);
     for (const b of this.buffers) gl.deleteBuffer(b);
@@ -306,7 +223,6 @@ export class SkullPass implements RenderPass {
     this.buffers = [];
     this.ready = false;
     this.program.dispose();
-    this.composite.dispose();
-    this.quad.dispose();
+    this.layer.dispose();
   }
 }

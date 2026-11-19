@@ -35,8 +35,13 @@ export class MaskSelectPass implements RenderPass {
     this.unique = [...new Set(MASK_IDS.map((id) => registry[id]).filter((p): p is MaskPass => !!p))];
   }
 
+  /** The pass that draws id (its own, or the fallback mask's). */
+  passFor(id: MaskId): MaskPass {
+    return maskFor(this.registry, id, this.fallback)!;
+  }
+
   private current(frame: FrameState): MaskPass {
-    return maskFor(this.registry, frame.mask, this.fallback)!;
+    return this.passFor(frame.mask);
   }
 
   init(ctx: GlContext): void {

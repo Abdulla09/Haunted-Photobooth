@@ -11,23 +11,40 @@ import type { SkullAnchors } from './maskFit.ts';
  * recess depth 0..1 (deep in the orbits / nasal cavity).
  */
 
-export const SKULL_ASSET_URL = {
+export interface MaskAssetUrl {
+  header: string;
+  bin: string;
+}
+
+export const SKULL_ASSET_URL: MaskAssetUrl = {
   header: '/models/skull.json',
   bin: '/models/skull.bin',
-} as const;
+};
+
+/**
+ * Procedural jack-o'-lantern (scripts/build-procedural-pumpkin.mjs), same
+ * layout, modelled in canonical face space: parts shell (outer skin),
+ * interior (inner wall + the cut faces of the carving), stem; uv.y = rib
+ * groove on the shell, 1 on the cut faces of the interior; header.candle:
+ * the candle position inside, model cm.
+ */
+export const PUMPKIN_ASSET_URL: MaskAssetUrl = {
+  header: '/models/pumpkin.json',
+  bin: '/models/pumpkin.bin',
+};
 
 interface Range {
   byteOffset: number;
   byteLength: number;
 }
 
-export type MaskPartName = 'cranium' | 'mandible' | 'teethUpper' | 'teethLower' | 'spine';
+export type MaskPartName = 'cranium' | 'mandible' | 'teethUpper' | 'teethLower' | 'spine' | 'shell' | 'interior' | 'stem';
 
 export interface MaskPart {
   name: MaskPartName;
   firstIndex: number;
   indexCount: number;
-  /** Always false for the skull (no image texture). */
+  /** Always false for the procedural masks (no image texture). */
   textured: boolean;
   /** sRGB flat base colour. */
   color: [number, number, number];
@@ -44,6 +61,8 @@ export interface MaskAssetHeader {
   anchors: SkullAnchors;
   /** Cervical spine axis ends, model cm (top under the cranial base, bottom under C7). */
   spine?: { top: [number, number, number]; bottom: [number, number, number] };
+  /** Pumpkin: candle position inside the hollow, model cm. */
+  candle?: [number, number, number];
 }
 
 export interface MaskAsset {
@@ -81,9 +100,14 @@ export function parseMaskAsset(header: MaskAssetHeader, bin: ArrayBuffer): MaskA
   return { header, positions, normals, uvs, indices };
 }
 
-/** Fetches and parses the asset (same-origin). */
-export async function loadSkullAsset(): Promise<MaskAsset> {
-  const [h, b] = await Promise.all([fetch(SKULL_ASSET_URL.header), fetch(SKULL_ASSET_URL.bin)]);
-  if (!h.ok || !b.ok) throw new Error('skull: asset fetch failed');
+/** Fetches and parses the skull asset (same-origin). */
+export function loadSkullAsset(): Promise<MaskAsset> {
+  return loadMaskAsset(SKULL_ASSET_URL);
+}
+
+/** Fetches and parses a mask asset (same-origin). */
+export async function loadMaskAsset(url: MaskAssetUrl): Promise<MaskAsset> {
+  const [h, b] = await Promise.all([fetch(url.header), fetch(url.bin)]);
+  if (!h.ok || !b.ok) throw new Error(`mask: asset fetch failed (${url.header})`);
   return parseMaskAsset((await h.json()) as MaskAssetHeader, await b.arrayBuffer());
 }
