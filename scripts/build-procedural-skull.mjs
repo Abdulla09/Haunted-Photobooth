@@ -129,7 +129,7 @@ const ORBIT = (() => {
   const yaw = 20 * deg, roll = 9 * deg;
   const f = [Math.sin(yaw), 0, Math.cos(yaw)];
   const l = [Math.cos(yaw) * Math.cos(roll), -Math.sin(roll), -Math.sin(yaw) * Math.cos(roll)];
-  return { ...frame([3.2, -0.45, 6.85], f, l), hx: 2.0, hy: 1.78, cr: 1.2, depth: 4.6 };
+  return { ...frame([3.05, -0.45, 6.85], f, l), hx: 2.0, hy: 1.78, cr: 1.2, depth: 4.6 };
 })();
 function orbitLocal(ax, y, z) {
   const { o, f, l, u } = ORBIT;
@@ -221,19 +221,54 @@ function teethSdf(list, x, y, z) {
 }
 
 // Bands: [x, z, yCentre, halfHeight, halfWidth]
-const ALV_UP = makeSweep([[0, 7.72, -5.6, 0.92, 0.5], [0.85, 7.6, -5.6, 0.92, 0.5], [1.45, 7.26, -5.6, 0.92, 0.55], [1.9, 6.68, -5.58, 0.9, 0.6],
-  [2.2, 5.9, -5.55, 0.88, 0.66], [2.45, 5.05, -5.55, 0.88, 0.7], [2.7, 4.05, -5.5, 0.88, 0.72], [2.85, 3.0, -5.4, 0.9, 0.7]], 0.45);
-const ALV_LO = makeSweep([[0, 7.3, -9.05, 0.85, 0.46], [0.7, 7.2, -9.05, 0.85, 0.48], [1.25, 6.86, -9.0, 0.82, 0.55], [1.68, 6.33, -8.98, 0.8, 0.62],
-  [1.98, 5.65, -8.92, 0.75, 0.76], [2.24, 4.85, -8.9, 0.75, 0.8], [2.5, 3.85, -8.9, 0.75, 0.82], [2.75, 2.7, -8.9, 0.75, 0.75], [3.2, 1.9, -8.6, 0.8, 0.6]], 0.42);
-const MAND_BASE = makeSweep([[0, 7.2, -10.35, 0.88, 0.6], [1.8, 6.45, -10.05, 0.8, 0.58], [3.0, 5.0, -9.85, 0.75, 0.55],
-  [3.9, 3.0, -9.65, 0.68, 0.5], [4.3, 1.3, -9.55, 0.55, 0.42], [4.5, 0.25, -9.45, 0.45, 0.36]], 0.48);
-const ZYG_ARCH = makeSweep([[5.1, 4.6, -2.45, 0.75, 0.5], [5.75, 3.1, -2.55, 0.62, 0.34], [6.05, 1.1, -2.55, 0.48, 0.27],
-  [5.95, -0.6, -2.4, 0.45, 0.28], [5.6, -1.6, -2.25, 0.48, 0.38], [5.0, -2.1, -2.1, 0.5, 0.5]], 0.22);
+// Alveolar bands stop short of the crowns; interdental septa (below) scallop the gum line between the teeth.
+const ALV_UP = makeSweep([[0, 7.72, -5.5, 0.84, 0.5], [0.85, 7.6, -5.5, 0.84, 0.5], [1.45, 7.26, -5.5, 0.84, 0.55], [1.9, 6.68, -5.48, 0.82, 0.6],
+  [2.2, 5.9, -5.47, 0.82, 0.66], [2.45, 5.05, -5.47, 0.82, 0.7], [2.7, 4.05, -5.45, 0.84, 0.72], [2.85, 3.0, -5.4, 0.9, 0.7]], 0.42);
+const ALV_LO = makeSweep([[0, 7.3, -9.12, 0.8, 0.46], [0.7, 7.2, -9.12, 0.8, 0.48], [1.25, 6.86, -9.07, 0.78, 0.55], [1.68, 6.33, -9.04, 0.76, 0.62],
+  [1.98, 5.65, -8.98, 0.72, 0.76], [2.24, 4.85, -8.95, 0.72, 0.8], [2.5, 3.85, -8.95, 0.72, 0.82], [2.75, 2.7, -8.9, 0.75, 0.75], [3.2, 1.9, -8.6, 0.8, 0.6]], 0.4);
+// Lower border of the mandible: U-shaped in plan, gonion ~5 cm from the midline (bigonial ~10 cm).
+const MAND_BASE = makeSweep([[0, 7.25, -10.4, 0.85, 0.6], [1.5, 6.9, -10.25, 0.8, 0.58], [2.8, 5.85, -10.05, 0.75, 0.55],
+  [3.85, 4.25, -9.85, 0.7, 0.52], [4.55, 2.5, -9.65, 0.65, 0.48], [4.95, 0.9, -9.45, 0.58, 0.42], [5.05, 0.0, -9.25, 0.5, 0.38]], 0.45);
+// Mid-height web of the body: bridges the alveolar arch and the wider lower border (the outer face slopes outward).
+const MAND_BODY = makeSweep([[0, 7.3, -9.7, 0.6, 0.55], [1.45, 7.0, -9.65, 0.6, 0.58], [2.65, 5.95, -9.55, 0.65, 0.62], [3.6, 4.45, -9.4, 0.7, 0.62],
+  [4.3, 2.8, -9.25, 0.75, 0.58], [4.7, 1.4, -9.05, 0.75, 0.5], [4.9, 0.6, -8.8, 0.75, 0.42]], 0.4);
+// Zygomatic arch: bows outward in plan (bizygomatic ~13 cm) and rises slightly toward the ear.
+const ZYG_ARCH = makeSweep([[5.3, 4.5, -2.6, 0.8, 0.55], [6.1, 3.0, -2.5, 0.62, 0.36], [6.45, 1.2, -2.38, 0.5, 0.28],
+  [6.35, -0.5, -2.3, 0.46, 0.28], [5.95, -1.5, -2.2, 0.48, 0.38], [5.3, -2.1, -2.1, 0.5, 0.5]], 0.22);
 
 const RAMUS = (() => {
   const a = 20 * deg;
-  return { c: [4.5, -7.0, 0.55], u: [0, Math.cos(a), -Math.sin(a)], f: [0, Math.sin(a), Math.cos(a)] };
+  return { c: [4.9, -7.0, 0.45], u: [0, Math.cos(a), -Math.sin(a)], f: [0, Math.sin(a), Math.cos(a)] };
 })();
+
+/** Interdental bone septa: small tapered pegs between neighbouring teeth reaching toward the crowns (scalloped alveolar margin). */
+function makeSepta(list, upper) {
+  const out = [];
+  const add = (x, z, tx, tz, th) => {
+    const nx = tz, nz = -tx; // outward (labial) normal of the arch
+    const o = th * 0.25;
+    const y0 = upper ? -5.95 : -8.75, y1 = upper ? -6.7 : -8.02;
+    out.push({ a: [x + nx * o, y0, z + nz * o], b: [x + nx * o, y1, z + nz * o] });
+  };
+  add(0, list[0].z + 0.02, 1, 0, list[0].th);
+  for (let i = 0; i < list.length - 1; i++) {
+    const A = list[i], B = list[i + 1];
+    const x = (A.x + A.tx * A.w * 0.5 + B.x - B.tx * B.w * 0.5) / 2, z = (A.z + A.tz * A.w * 0.5 + B.z - B.tz * B.w * 0.5) / 2;
+    add(x, z, (A.tx + B.tx) / 2, (A.tz + B.tz) / 2, (A.th + B.th) / 2);
+  }
+  return out;
+}
+function septaSdf(S, ax, y, z) {
+  let d = Infinity;
+  for (const s of S) {
+    const bx = ax - s.a[0], bz = z - s.a[2];
+    if (bx * bx + bz * bz > 1.5) continue;
+    d = Math.min(d, roundCone(ax, y, z, s.a, s.b, 0.3, 0.07));
+  }
+  return d;
+}
+const SEPTA_UP = makeSepta(UP_TEETH, true);
+const SEPTA_LO = makeSepta(LO_TEETH, false);
 const CONDYLE = [4.95, -2.95, -0.85];
 const CONDYLE_R = [0.95, 0.45, 0.52];
 
@@ -242,10 +277,10 @@ const CONDYLE_R = [0.95, 0.45, 0.52];
 function craniumBoth(x, y, z) {
   const ax = Math.abs(x);
   // vault: frontal (narrower) + parietal mass (widest) + lower temporal sides
-  let d = ellipsoid(x, y, z, 0, 2.0, -1.0, 5.9, 6.9, 8.4);
-  d = smin(d, ellipsoid(x, y, z, 0, 4.5, 2.0, 4.8, 4.5, 5.0), 1.5); // upright forehead
-  d = smin(d, ellipsoid(x, y, z, 0, 3.6, -4.0, 6.9, 5.9, 6.4), 2.0);
-  d = smin(d, ellipsoid(x, y, z, 0, 0.3, -3.0, 6.0, 4.6, 5.5), 1.5);
+  let d = ellipsoid(x, y, z, 0, 2.0, -1.0, 6.5, 6.9, 8.4);
+  d = smin(d, ellipsoid(x, y, z, 0, 4.5, 2.0, 5.3, 4.6, 5.0), 1.5); // upright, rounded forehead
+  d = smin(d, ellipsoid(x, y, z, 0, 3.7, -4.0, 7.4, 6.1, 6.4), 2.0); // parietal eminences (max breadth ~14.8 cm)
+  d = smin(d, ellipsoid(x, y, z, 0, 0.3, -3.0, 6.5, 4.6, 5.5), 1.5);
   // occipital underside rises toward the back (inion), foramen magnum level in front
   d = smax(d, (-4.6 - 0.4 * (z + 2.5) - y) / 1.077, 1.5);
   // cranial base, pterygoid mass behind the maxilla, mastoids
@@ -257,11 +292,13 @@ function craniumBoth(x, y, z) {
   d = smin(d, ellipsoid(x, y, z, 0, -4.6, 5.0, 2.7, 1.8, 3.0), 1.2);
   d = smin(d, roundCone(ax, y, z, [4.6, -2.7, 4.8], [2.5, -5.2, 5.4], 0.8, 0.45), 1.2);
   d = smin(d, sweep(ALV_UP, ax, y, z), 0.7);
-  // zygoma body (cheekbone)
-  d = smin(d, ellipsoid(ax, y, z, 4.9, -2.35, 4.95, 1.5, 1.35, 1.3), 0.9);
+  d = smin(d, septaSdf(SEPTA_UP, ax, y, z), 0.15);
+  // zygoma body (cheekbone), prominent and sweeping back into the arch
+  d = smin(d, ellipsoid(ax, y, z, 5.15, -2.4, 4.85, 1.65, 1.4, 1.35), 0.9);
+  d = smin(d, roundCone(ax, y, z, [5.4, -2.6, 4.6], [6.1, -2.5, 3.0], 0.75, 0.5), 0.6);
   // lateral orbital wall + frontal process of the zygoma (solid behind the lateral rim)
   d = smin(d, ellipsoid(ax, y, z, 4.4, -0.6, 4.3, 1.3, 2.0, 2.2), 1.0);
-  d = smin(d, roundCone(ax, y, z, [4.85, -2.1, 5.0], [5.0, 0.9, 5.2], 0.75, 0.6), 0.8);
+  d = smin(d, roundCone(ax, y, z, [5.05, -2.1, 5.0], [5.1, 0.9, 5.2], 0.75, 0.6), 0.8);
   // orbital rims, glabella
   d = smin(d, orbitRim(ax, y, z), 1.2);
   d = smin(d, ellipsoid(x, y, z, 0, 1.35, 7.55, 1.6, 0.95, 0.75), 0.8);
@@ -271,12 +308,12 @@ function craniumBoth(x, y, z) {
   const add = sweep(ZYG_ARCH, ax, y, z);
   const env = smin(d, add, 0.5);
   // carve: temporal fossa, glenoid fossa, ear canal, orbits, nasal aperture
-  d = ssub(d, ellipsoid(ax, y, z, 6.4, 0.4, 1.3, 1.8, 3.2, 3.6), 1.8);
+  d = ssub(d, ellipsoid(ax, y, z, 6.9, 0.4, 1.3, 1.8, 3.2, 3.6), 1.8);
   d = ssub(d, ellipsoid(ax, y, z, CONDYLE[0], CONDYLE[1], CONDYLE[2], CONDYLE_R[0] + 0.15, CONDYLE_R[1] + 0.12, CONDYLE_R[2] + 0.15), 0.3);
   d = ssub(d, roundCone(ax, y, z, [4.4, -2.85, -2.45], [7, -2.85, -2.45], 0.42, 0.42), 0.15);
   d = ssub(d, orbitCavity(ax, y, z), 0.3);
   const nasal = smax(roundCone2(x, y, 0, -4.35, 0, -2.75, 1.32, 0.6), Math.max(4.6 - z, z - 12), 0.6);
-  d = ssub(d, nasal, 0.3);
+  d = ssub(d, nasal, 0.45);
   d = smin(d, add, 0.5);
   // inside the nasal cavity: septum, conchae, anterior nasal spine
   let inner = rbox(x, y + 3.9, z - 5.2, 0.08, 1.2, 0.7, 0.06);
@@ -285,27 +322,45 @@ function craniumBoth(x, y, z) {
   d = smin(d, inner, 0.15);
   return [d, Math.min(env, inner)];
 }
-const cranium = (x, y, z) => craniumBoth(x, y, z)[0];
 
-function mandible(x, y, z) {
+function mandibleRaw(x, y, z) {
   const ax = Math.abs(x);
   let d = sweep(MAND_BASE, ax, y, z);
-  d = smin(d, sweep(ALV_LO, ax, y, z), 1.3);
-  d = smin(d, ellipsoid(x, y, z, 0, -10.6, 7.4, 1.3, 0.7, 0.45), 0.9); // mental protuberance
-  d = smin(d, roundCone(ax, y, z, [1.25, -10.95, 7.0], [0, -10.45, 7.42], 0.35, 0.45), 0.5); // mental triangle
-    // ramus
+  d = smin(d, sweep(MAND_BODY, ax, y, z), 0.9);
+  d = smin(d, sweep(ALV_LO, ax, y, z), 1.0);
+  d = smin(d, septaSdf(SEPTA_LO, ax, y, z), 0.15);
+  d = smin(d, ellipsoid(x, y, z, 0, -9.75, 7.3, 1.5, 1.05, 0.42), 0.8); // fills the incisive fossa (no pit above the chin)
+  d = smin(d, ellipsoid(x, y, z, 0, -10.5, 7.55, 1.45, 0.8, 0.5), 0.8); // mental protuberance
+  d = smin(d, ellipsoid(ax, y, z, 1.3, -10.85, 7.12, 0.6, 0.48, 0.42), 0.5); // mental tubercles
+  d = smin(d, roundCone(ax, y, z, [1.3, -10.85, 7.15], [0, -10.0, 7.68], 0.32, 0.4), 0.5); // mental triangle
+  // external oblique line: from the body below the molars up the front of the ramus
+  d = smin(d, roundCone(ax, y, z, [3.7, -9.0, 3.9], [4.85, -5.5, 1.2], 0.55, 0.36), 0.9);
+  // ramus
   const { c, u, f } = RAMUS;
   const px = ax - c[0], py = y - c[1], pz = z - c[2];
-  const ramus = rbox(px, py * u[1] + pz * u[2], py * f[1] + pz * f[2], 0.27, 2.6, 1.45, 0.25);
+  // the plate leans outward toward the gonial angle (the angles flare)
+  const ramus = rbox(px + 0.08 * py, py * u[1] + pz * u[2], py * f[1] + pz * f[2], 0.34, 2.6, 1.45, 0.3);
   d = smin(d, ramus, 0.7);
-  d = smin(d, roundCone(ax, y, z, [4.5, -4.7, 1.0], [4.4, -3.55, 1.55], 0.55, 0.22), 0.4); // coronoid
-  d = smin(d, roundCone(ax, y, z, [4.72, -4.7, -0.55], [4.9, -3.2, -0.85], 0.5, 0.38), 0.35); // condylar neck
+  d = smin(d, roundCone(ax, y, z, [4.8, -4.7, 1.0], [4.65, -3.55, 1.55], 0.55, 0.22), 0.4); // coronoid
+  d = smin(d, roundCone(ax, y, z, [4.95, -4.7, -0.55], [4.95, -3.2, -0.85], 0.5, 0.38), 0.35); // condylar neck
   d = smin(d, ellipsoid(ax, y, z, ...CONDYLE, ...CONDYLE_R), 0.3);
-  d = ssub(d, ellipsoid(ax, y, z, 4.6, -3.45, 0.35, 1.4, 0.75, 0.75), 0.25); // mandibular notch
+  d = ssub(d, ellipsoid(ax, y, z, 4.85, -3.45, 0.35, 1.4, 0.75, 0.75), 0.25); // mandibular notch
   return d;
 }
-const teethUpper = (x, y, z) => teethSdf(UP_TEETH, x, y, z);
-const teethLower = (x, y, z) => teethSdf(LO_TEETH, x, y, z);
+
+// Face height: everything below FACE_Y0 is compressed vertically by FACE_K
+// (the parts are authored in design space; mesh, anchors and hinge are in model space).
+const FACE_Y0 = -1.0, FACE_K = 0.93;
+/** Model y -> design y. */
+const wy = (y) => (y < FACE_Y0 ? FACE_Y0 + (y - FACE_Y0) / FACE_K : y);
+/** Design y -> model y. */
+const uy = (y) => (y < FACE_Y0 ? FACE_Y0 + (y - FACE_Y0) * FACE_K : y);
+const warped = (f) => (x, y, z) => f(x, wy(y), z) * (y < FACE_Y0 ? FACE_K : 1);
+const craniumW = (x, y, z) => { const r = craniumBoth(x, wy(y), z); const k = y < FACE_Y0 ? FACE_K : 1; return [r[0] * k, r[1] * k]; };
+const cranium = (x, y, z) => craniumW(x, y, z)[0];
+const mandible = warped(mandibleRaw);
+const teethUpper = warped((x, y, z) => teethSdf(UP_TEETH, x, y, z));
+const teethLower = warped((x, y, z) => teethSdf(LO_TEETH, x, y, z));
 const scene = (x, y, z) => Math.min(cranium(x, y, z), mandible(x, y, z), teethUpper(x, y, z), teethLower(x, y, z));
 
 // ---------------------------------------------------------------- surface nets
@@ -444,10 +499,10 @@ function cullHidden(m, other) {
 // ---------------------------------------------------------------- build
 const bone = (x, y, z) => Math.min(cranium(x, y, z), mandible(x, y, z));
 const PARTS = [
-  { name: 'cranium', f: cranium, env: (x, y, z) => craniumBoth(x, y, z)[1], bmin: [-7.8, -7.4, -12.2], bmax: [7.8, 9.8, 10.2], h: 0.3, color: [0.89, 0.84, 0.72] },
+  { name: 'cranium', f: cranium, env: (x, y, z) => craniumW(x, y, z)[1], bmin: [-7.8, -7.4, -12.2], bmax: [7.8, 9.8, 10.2], h: 0.3, color: [0.89, 0.84, 0.72] },
   { name: 'mandible', f: mandible, env: null, hiddenBy: cranium, bmin: [-6.2, -12.2, -2.2], bmax: [6.2, -1.6, 8.9], h: 0.23, color: [0.89, 0.84, 0.72] },
-  { name: 'teethUpper', f: teethUpper, env: null, hiddenBy: bone, bmin: [-3.6, -7.6, 2.4], bmax: [3.6, -5.4, 8.8], h: 0.1, color: [0.93, 0.9, 0.8] },
-  { name: 'teethLower', f: teethLower, env: null, hiddenBy: bone, bmin: [-3.6, -9.2, 2.4], bmax: [3.6, -7.1, 8.6], h: 0.1, color: [0.93, 0.9, 0.8] },
+  { name: 'teethUpper', f: teethUpper, env: null, hiddenBy: bone, bmin: [-3.6, -7.6, 2.4], bmax: [3.6, -5.4, 8.8], h: 0.115, color: [0.93, 0.9, 0.8] },
+  { name: 'teethLower', f: teethLower, env: null, hiddenBy: bone, bmin: [-3.6, -9.2, 2.4], bmax: [3.6, -6.8, 8.6], h: 0.115, color: [0.93, 0.9, 0.8] },
 ];
 
 const t0 = Date.now();
@@ -514,7 +569,7 @@ function chinAnchor() {
 }
 function mouthAnchor() {
   const ci = UP_TEETH[0], li = LO_TEETH[0];
-  const mid = (ci.edge + li.edge) / 2;
+  const mid = uy((ci.edge + li.edge) / 2);
   const top = march(teethUpper, [0.2, mid, ci.z], [0, 1, 0]);
   const bot = march(teethLower, [0.2, mid, li.z], [0, -1, 0]);
   const fu = march(teethUpper, [0.2, top[1] + 0.25, 20], [0, 0, -1]);
@@ -527,7 +582,7 @@ const anchors = {
   noseTip: noseTipAnchor(),
   chin: chinAnchor(),
   mouth: mouthAnchor(),
-  jawHinge: r3([0, CONDYLE[1], CONDYLE[2]]),
+  jawHinge: r3([0, uy(CONDYLE[1]), CONDYLE[2]]),
 };
 
 // ---------------------------------------------------------------- write

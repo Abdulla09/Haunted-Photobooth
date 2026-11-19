@@ -23,18 +23,19 @@ in vec3 vPosModel;
 in vec2 vUv;
 out vec4 outColor;
 
-const vec3 BONE = vec3(0.871, 0.847, 0.804);   // #DED8CD ivory
+const vec3 BONE = vec3(0.890, 0.839, 0.737);   // #E3D6BC warm ivory (enough warmth to survive the grade's neutral mute)
 const vec3 ENAMEL = vec3(0.929, 0.902, 0.824); // #EDE6D2
-const vec3 MOTTLE = vec3(0.74, 0.66, 0.48);    // warm grey-yellow stains
-const vec3 PORE = vec3(0.45, 0.38, 0.30);      // pit colour
-const vec3 DEEP = vec3(0.078, 0.059, 0.047);   // #140F0C, deep in the cavities
-const vec3 KEY_TINT = vec3(1.0, 0.97, 0.92);   // warm key
-const vec3 FILL_TINT = vec3(0.95, 0.95, 0.97); // near-neutral ambient / fill
+const vec3 MOTTLE = vec3(0.725, 0.635, 0.478); // #B9A27A yellow-brown stains
+const vec3 PORE = vec3(0.45, 0.35, 0.25);      // pit colour
+const vec3 CREVICE = vec3(0.60, 0.40, 0.25);   // occluded crevices darken toward a warm brown
+const vec3 DEEP = vec3(0.10, 0.063, 0.04);     // ~#140F0C pushed warm so the grade's navy shadow lift lands on brown-black
+const vec3 KEY_TINT = vec3(1.0, 0.95, 0.86);   // warm key
+const vec3 FILL_TINT = vec3(1.0, 0.89, 0.77); // warm ambient / fill (bounce off the yellow panel)
 
 const float WRAP = 0.45;        // wrapped diffuse: (d + WRAP) / (1 + WRAP)
-const float KEY = 0.72;
-const float AMB_LO = 0.30;      // ambient facing down ...
-const float AMB_HI = 0.42;      // ... and up
+const float KEY = 0.86;
+const float AMB_LO = 0.40;      // ambient facing down ...
+const float AMB_HI = 0.52;      // ... and up
 const float AO_POW = 1.6;       // contrast of the stored openness
 const vec2 RECESS = vec2(0.02, 0.38); // recess depth: bone above .x, DEEP at .y
 
@@ -102,12 +103,12 @@ void main() {
   diff *= diff;
   float amb = mix(AMB_LO, AMB_HI, 0.5 + 0.5 * n.y);
   vec3 light = FILL_TINT * amb * mix(0.35, 1.0, ao) + KEY_TINT * KEY * diff * mix(0.55, 1.0, ao);
-  vec3 col = albedo * light;
+  vec3 col = albedo * light * mix(CREVICE, vec3(1.0), smoothstep(0.0, 0.55, ao));
   // Waxy warmth along the terminator (a hint of subsurface scattering).
   col += albedo * vec3(0.07, 0.035, 0.0) * smoothstep(-0.35, 0.1, d) * (1.0 - smoothstep(0.1, 0.55, d));
   // Weak broad specular, none in the cavities.
   vec3 h = normalize(uLightDir + v);
-  float sp = teeth ? 0.16 * pow(max(dot(n, h), 0.0), 28.0) : 0.07 * pow(max(dot(n, h), 0.0), 12.0);
+  float sp = teeth ? 0.13 * pow(max(dot(n, h), 0.0), 28.0) : 0.035 * pow(max(dot(n, h), 0.0), 10.0);
   col += KEY_TINT * sp * ao * (1.0 - pit) * (1.0 - deep);
   // Orbits and nasal cavity: deep brown-black toward the back.
   col = mix(col, DEEP, deep);

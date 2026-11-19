@@ -60,14 +60,14 @@ export const MASK_FIT = {
     eyeR: [0, 0, 0] as V3,
     noseTip: [0, 2.05, -2.8] as V3,
     mouth: [0, 0.3, -1.25] as V3,
-    chin: [0, 1.0, -0.5] as V3,
+    chin: [0, 1.3, -0.5] as V3,
   } as Record<FitKey, V3>,
-  /** Uniform growth about inflateCenter so the skull covers the real head (forehead, temples). */
-  inflate: 0.1,
-  /** Horizontal scale about the face's centre line (canonical x), applied last; 1 = none. */
-  xScale: 1,
-  /** Inflation centre, canonical cm (inside the head, at eye height so the orbits stay on the eyes). */
-  inflateCenter: [0, 1.5, -3] as V3,
+  /** Uniform growth about inflateCenter so the skull covers the real head (forehead, crown, back of the head, temples). */
+  inflate: 0.18,
+  /** Horizontal scale about the face's centre line (canonical x), applied last; 1 = none. Pulls the inflated orbits back over the eyes. */
+  xScale: 0.93,
+  /** Inflation centre, canonical cm (inside the head, at eye height so the orbits stay on the eyes; behind them so the vault grows up and back). */
+  inflateCenter: [0, 2.2, -3.5] as V3,
   /** Final nudge in canonical space, cm. */
   offset: [0, 0, 0] as V3,
   /** Mandible rotation about the hinge axis at jawOpen = 1, radians (opening: chin down and back). */
