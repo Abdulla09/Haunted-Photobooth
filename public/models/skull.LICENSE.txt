@@ -1,0 +1,16 @@
+skull.bin, skull.json, skull_color.png
+
+Based on "Yorick", the decomposable virtual human skull in 54 anatomically
+correct elements. Created by Mariano Coretti.
+(Academic thesis in Dentistry, University of L'Aquila, Italy.)
+Source: https://www.dropbox.com/s/brhezceym0m2yq1/yorick.zip
+        (linked from https://commons.wikimedia.org/wiki/File:High_quality_skull.stl)
+
+License: Creative Commons Attribution 3.0 Unported (CC BY 3.0)
+         https://creativecommons.org/licenses/by/3.0/
+
+Changes: lamps removed; bones merged into four parts (cranium, mandible, upper
+teeth, lower teeth); decimated from ~860k to 50k triangles; UV-unwrapped;
+the material's diffuse colour and ambient occlusion baked into a single
+1024x1024 colour texture; rescaled to centimetres, re-oriented and re-encoded
+into this app's binary mesh format.

@@ -1,0 +1,108 @@
+{
+ "version": 2,
+ "units": "cm",
+ "note": "\"Yorick\" virtual skull by Mariano Coretti (CC BY 3.0), decimated: cranium + mandible + upper / lower teeth, +Y up, face toward +Z, see skull.LICENSE.txt",
+ "vertexCount": 43888,
+ "indexCount": 150000,
+ "indexType": "uint16",
+ "uvType": "unorm16",
+ "layout": {
+  "positions": {
+   "byteOffset": 0,
+   "byteLength": 526656
+  },
+  "normals": {
+   "byteOffset": 526656,
+   "byteLength": 526656
+  },
+  "uvs": {
+   "byteOffset": 1053312,
+   "byteLength": 175552
+  },
+  "indices": {
+   "byteOffset": 1228864,
+   "byteLength": 300000
+  }
+ },
+ "parts": [
+  {
+   "name": "cranium",
+   "firstIndex": 0,
+   "indexCount": 100500,
+   "textured": true,
+   "color": [
+    1,
+    1,
+    1
+   ]
+  },
+  {
+   "name": "mandible",
+   "firstIndex": 100500,
+   "indexCount": 25500,
+   "textured": true,
+   "color": [
+    1,
+    1,
+    1
+   ]
+  },
+  {
+   "name": "teethUpper",
+   "firstIndex": 126000,
+   "indexCount": 12000,
+   "textured": true,
+   "color": [
+    1,
+    1,
+    1
+   ]
+  },
+  {
+   "name": "teethLower",
+   "firstIndex": 138000,
+   "indexCount": 12000,
+   "textured": true,
+   "color": [
+    1,
+    1,
+    1
+   ]
+  }
+ ],
+ "meanAlbedo": "#DED8CD",
+ "bounds": {
+  "min": [
+   -6.998,
+   -9.784,
+   -9.5
+  ],
+  "max": [
+   6.998,
+   9.784,
+   9.5
+  ]
+ },
+ "anchors": {
+  "eyeL": [
+   3.494,
+   0.186,
+   7.307
+  ],
+  "eyeR": [
+   -3.494,
+   0.186,
+   7.307
+  ],
+  "noseTip": [
+   0,
+   -1.079,
+   9.5
+  ],
+  "chin": [
+   0,
+   -9.331,
+   8.544
+  ]
+ }
+}
