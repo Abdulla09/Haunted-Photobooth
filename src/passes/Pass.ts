@@ -1,3 +1,4 @@
+import type { BackgroundId, MaskId } from '../app/sceneOptions.ts';
 import type { GlContext } from '../gl/GlContext.ts';
 import type { Target } from '../gl/Targets.ts';
 import type { FaceState } from '../inference/poseMath.ts';
@@ -9,11 +10,13 @@ export interface FrameState {
   /** 12 fps frame index (twosIndex(nowMs)); seeds the film grade. */
   twos: number;
   /**
-   * Comic background (inside the portal): true = the bright yellow comic background
-   * (sunburst behind the head, bold halftone, faint room shapes); false = the plain mirrored camera
-   * image (the shared print grade still runs over it).
+   * Comic background inside the portal (background picker / B key). 'sunburst' =
+   * the bright yellow comic panel; 'plainRoom' = the plain mirrored camera image
+   * (the shared print grade still runs over it). See ComicBackgroundPass.
    */
-  backgroundEffect: boolean;
+  background: BackgroundId;
+  /** Head mask inside the portal (mask picker / M key). See MaskSelectPass. */
+  mask: MaskId;
   size: { w: number; h: number };
   textures: { video: WebGLTexture; mask: WebGLTexture };
   maskVersion: number;

@@ -14,7 +14,8 @@ function stubFrame(faceValid: boolean): FrameState {
   return {
     face,
     portal: { state: 'open', scale: 1, quad: null },
-    backgroundEffect: true,
+    background: 'sunburst',
+    mask: 'skull',
     hasSegmenter: true,
   } as unknown as FrameState;
 }

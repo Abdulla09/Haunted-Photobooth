@@ -1,0 +1,81 @@
+import type { BackgroundId, MaskId } from '../app/sceneOptions';
+
+/**
+ * Our own simple line icons (64 x 64 viewBox) for the scene pickers.
+ * `pk-s` = stroked glyph, `pk-f` = filled glyph (colours in style.css).
+ */
+function svg(body: string): string {
+  return `<svg class="pk-icon" viewBox="0 0 64 64" aria-hidden="true" focusable="false">${body}</svg>`;
+}
+
+function sunRays(): string {
+  let rays = '';
+  for (let i = 0; i < 8; i++) {
+    const a = (i * Math.PI) / 4;
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    const p = (r: number, v: number): string => (32 + r * v).toFixed(1);
+    rays += `<line class="pk-s" x1="${p(12, c)}" y1="${p(12, s)}" x2="${p(20, c)}" y2="${p(20, s)}"/>`;
+  }
+  return `<circle class="pk-f" cx="32" cy="32" r="7"/>${rays}`;
+}
+
+/** Picker buttons in the right-hand column. */
+export const BACKGROUND_BUTTON_ICON = svg(
+  '<rect class="pk-s" x="13" y="17" width="38" height="30" rx="3"/>' +
+    '<circle class="pk-f" cx="41" cy="26" r="3.5"/>' +
+    '<path class="pk-s" d="M15 44 L26 31 L33 39 L38 34 L49 44"/>',
+);
+
+export const MASK_BUTTON_ICON = svg(
+  '<path class="pk-s" d="M12 24 C20 18 44 18 52 24 C52 38 44 48 32 50 C20 48 12 38 12 24 Z"/>' +
+    '<ellipse class="pk-f" cx="24" cy="31" rx="5" ry="3.5"/>' +
+    '<ellipse class="pk-f" cx="40" cy="31" rx="5" ry="3.5"/>',
+);
+
+export const BACKGROUND_ICONS: Record<BackgroundId, string> = {
+  sunburst: svg(sunRays()),
+  moonlit: svg(
+    '<path class="pk-f" d="M27 20 A14 14 0 1 0 41.1 38.9 A12 12 0 0 1 27 20 Z"/>' +
+      '<path class="pk-f" d="M38 18 Q42 14 46 17 Q50 14 54 18 Q51 18 50 21 Q48 19 46 21 Q44 19 42 21 Q41 18 38 18 Z"/>',
+  ),
+  graveyard: svg(
+    '<path class="pk-s" d="M22 48 V27 A10 10 0 0 1 42 27 V48"/>' +
+      '<path class="pk-s" d="M32 25 V40 M27 30 H37 M14 48 H50"/>',
+  ),
+  hellfire: svg(
+    '<path class="pk-f" d="M32 12 C36 22 46 26 44 38 C43 46 37 50 32 50 C27 50 21 46 20 38 C19 30 26 26 26 18 C30 22 30 26 32 28 C33 22 31 18 32 12 Z"/>',
+  ),
+  cursedTv: svg(
+    '<rect class="pk-s" x="14" y="24" width="36" height="24" rx="4"/>' +
+      '<path class="pk-s" d="M32 24 L24 13 M32 24 L40 13 M20 32 H36 M20 39 H31"/>' +
+      '<circle class="pk-f" cx="44" cy="36" r="2"/>',
+  ),
+  plainRoom: svg(
+    '<rect class="pk-s" x="17" y="14" width="30" height="36" rx="2"/>' + '<path class="pk-s" d="M32 14 V50 M17 32 H47"/>',
+  ),
+};
+
+export const MASK_ICONS: Record<MaskId, string> = {
+  skull: svg(
+    '<path class="pk-s" d="M19 34 C17 20 26 13 32 13 C38 13 47 20 45 34 C44 38 41 40 40 41 V48 H24 V41 C23 40 20 38 19 34 Z"/>' +
+      '<circle class="pk-f" cx="26" cy="29" r="4.5"/><circle class="pk-f" cx="38" cy="29" r="4.5"/>' +
+      '<path class="pk-f" d="M32 34 L29.5 39 H34.5 Z"/>' +
+      '<path class="pk-s pk-thin" d="M28 44 V48 M32 44 V48 M36 44 V48"/>',
+  ),
+  pumpkin: svg(
+    '<ellipse class="pk-s" cx="32" cy="36" rx="18" ry="14"/>' +
+      '<path class="pk-s" d="M32 22 C32 18 34 15 37 14"/>' +
+      '<path class="pk-f" d="M22 34 L26 28 L30 34 Z M34 34 L38 28 L42 34 Z"/>' +
+      '<path class="pk-f" d="M22 40 L26 43 L30 40.5 L34 43 L38 40.5 L42 40 L38 46 H26 Z"/>',
+  ),
+  plague: svg(
+    '<path class="pk-s" d="M18 46 C14 34 16 18 30 15 C38 14 42 20 42 26 L54 44 L38 38 C34 42 26 46 18 46 Z"/>' +
+      '<circle class="pk-s pk-thin" cx="32" cy="26" r="4"/><circle class="pk-f" cx="32" cy="26" r="1.6"/>',
+  ),
+  mummy: svg(
+    '<path class="pk-s" d="M20 30 C20 18 26 13 32 13 C38 13 44 18 44 30 V40 C44 46 38 50 32 50 C26 50 20 46 20 40 Z"/>' +
+      '<path class="pk-s pk-thin" d="M20 22 L44 18 M20 38 L44 34 M22 45 L42 42"/>' +
+      '<circle class="pk-f" cx="27" cy="30" r="2.5"/><circle class="pk-f" cx="37" cy="29" r="2.5"/>',
+  ),
+};

@@ -1,8 +1,10 @@
+import type { BackgroundId, MaskId } from '../app/sceneOptions.ts';
 import type { GlContext } from '../gl/GlContext.ts';
 import { ComicBackgroundPass } from './ComicBackgroundPass.ts';
 import { ComicFigurePass } from './ComicFigurePass.ts';
 import { ComicGradePass } from './ComicGradePass.ts';
 import { FeedPass } from './FeedPass.ts';
+import { MaskSelectPass } from './MaskSelectPass.ts';
 import type { FrameState, RenderPass } from './Pass.ts';
 import { PortalCompositePass } from './PortalCompositePass.ts';
 import { SkullPass } from './SkullPass.ts';
@@ -22,12 +24,15 @@ export interface PipelinePasses {
 export function defaultPasses(): PipelinePasses {
   return {
     feed: new FeedPass(() => null),
-    // Opaque room (comic look, or the plain mirrored camera image when the
-    // background effect is off), then the figure, into the monster target.
+    // Opaque room (the selected comic background, or the plain mirrored camera
+    // image for 'plainRoom'), then the figure, into the monster target.
     background: new ComicBackgroundPass((f) => f.targets.monster),
     figure: new ComicFigurePass((f) => f.targets.monster),
-    // 3D skull on the tracked face, jaw following the mouth (needs a tracked face).
-    mask: new SkullPass((f) => f.targets.monster),
+    // The selected head mask on the tracked face (needs a tracked face). Skull =
+    // 3D skull + cervical spine, jaw following the mouth.
+    // TODO(masks step): register the pumpkin, plague and mummy passes here;
+    // until then they fall back to the skull.
+    mask: new MaskSelectPass({ skull: new SkullPass((f) => f.targets.monster) }, 'skull'),
     // Print grade of the monster target into the grade target.
     grade: new ComicGradePass(),
     composite: new PortalCompositePass(),
@@ -40,7 +45,7 @@ export function defaultPasses(): PipelinePasses {
  * open, closing) the comic scene (background, figure, skull into
  * targets.monster, then the print grade into targets.grade) runs "on twos":
  * only when the 12 fps frame index changes, on the frame the portal opens,
- * after a resize or after a background toggle; otherwise targets.grade is
+ * after a resize or after a background / mask change; otherwise targets.grade is
  * held. PortalCompositePass then runs every display frame and writes the
  * feed outside the portal, the held comic image inside it, and the border.
  */
@@ -54,7 +59,8 @@ export class Pipeline {
   private readonly all: RenderPass[];
   private lastTwos: number | null = null;
   private wasActive = false;
-  private lastBackgroundEffect: boolean | null = null;
+  private lastBackground: BackgroundId | null = null;
+  private lastMask: MaskId | null = null;
 
   constructor(passes: PipelinePasses = defaultPasses()) {
     this.normal = [passes.feed];
@@ -68,9 +74,10 @@ export class Pipeline {
   }
 
   render(frame: FrameState): void {
-    if (frame.backgroundEffect !== this.lastBackgroundEffect) {
-      this.lastBackgroundEffect = frame.backgroundEffect;
-      this.lastTwos = null; // show the toggled background right away
+    if (frame.background !== this.lastBackground || frame.mask !== this.lastMask) {
+      this.lastBackground = frame.background;
+      this.lastMask = frame.mask;
+      this.lastTwos = null; // show the newly picked background / mask right away
     }
     const active = frame.portal.state !== 'closed';
     if (!active) {

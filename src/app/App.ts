@@ -18,13 +18,22 @@ import { Recorder } from '../recorder/Recorder'
 import { DebugOverlay } from '../ui/DebugOverlay'
 import { Hints } from '../ui/Hints'
 import { RecordButton } from '../ui/RecordButton'
-import { BackgroundToggle } from '../ui/BackgroundToggle'
-import { browserStorage, loadBackgroundEffect, saveBackgroundEffect } from '../ui/backgroundPref'
+import { PickerGroup, ScenePicker } from '../ui/ScenePicker'
+import {
+  BACKGROUND_BUTTON_ICON,
+  BACKGROUND_OPTIONS,
+  BACKGROUND_PICKER_LABEL,
+  MASK_BUTTON_ICON,
+  MASK_OPTIONS,
+  MASK_PICKER_LABEL,
+} from '../ui/scenePickers'
+import { browserStorage, loadBackground, loadMask, saveBackground, saveMask } from '../ui/scenePref'
 import { PermissionScreen } from '../ui/PermissionScreen'
 import { WebGLMissingScreen } from '../ui/WebGLMissingScreen'
 import { CONFIG } from './config'
 import { fitRect } from './fitRect'
 import { LatestSlot } from './LatestSlot'
+import { BACKGROUND_IDS, cycleId, MASK_IDS, type BackgroundId, type MaskId } from './sceneOptions'
 
 /** A hand sample older than this is treated as "no hand". */
 const HAND_STALE_MS = 500
@@ -78,9 +87,11 @@ export class App {
   private readonly faceSmoother = new FaceSmoother()
   private lastFaceSeenMs = -Infinity
   private lastFrameMs = 0
-  /** Comic background inside the portal (off = plain room); persisted in localStorage. */
-  private backgroundEffect = loadBackgroundEffect(browserStorage())
-  private bgToggle: BackgroundToggle | null = null
+  /** Comic background and head mask inside the portal; persisted in localStorage. */
+  private background: BackgroundId = loadBackground(browserStorage())
+  private mask: MaskId = loadMask(browserStorage())
+  private bgPicker: ScenePicker<BackgroundId> | null = null
+  private maskPicker: ScenePicker<MaskId> | null = null
 
   private readonly onResize = (): void => this.layoutCss()
   private readonly onPageHide = (): void => this.dispose()
@@ -109,8 +120,11 @@ export class App {
     this.debug = new DebugOverlay(this.overlays, this.canvas)
     this.recorder = new Recorder(this.canvas)
     const recordButton = new RecordButton(byId('record'), this.recorder)
-    this.bgToggle = new BackgroundToggle(this.backgroundEffect, () => this.setBackgroundEffect(!this.backgroundEffect))
-    recordButton.addControl(this.bgToggle.button)
+    const pickers = new PickerGroup()
+    this.bgPicker = new ScenePicker(BACKGROUND_PICKER_LABEL, BACKGROUND_BUTTON_ICON, BACKGROUND_OPTIONS, this.background, (id) => this.setBackground(id), pickers)
+    this.maskPicker = new ScenePicker(MASK_PICKER_LABEL, MASK_BUTTON_ICON, MASK_OPTIONS, this.mask, (id) => this.setMask(id), pickers)
+    recordButton.addControl(this.bgPicker.root)
+    recordButton.addControl(this.maskPicker.root)
 
     this.permission = new PermissionScreen(
       this.screens,
@@ -152,15 +166,24 @@ export class App {
     if (e.code === 'KeyD' && !e.repeat) {
       this.debug?.toggle()
     } else if (e.code === 'KeyB' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
-      this.setBackgroundEffect(!this.backgroundEffect)
+      this.setBackground(cycleId(BACKGROUND_IDS, this.background, e.shiftKey ? -1 : 1))
+    } else if (e.code === 'KeyM' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      this.setMask(cycleId(MASK_IDS, this.mask, e.shiftKey ? -1 : 1))
     }
   }
 
-  /** Turns the comic background effect on or off (takes effect on the next frame). */
-  setBackgroundEffect(on: boolean): void {
-    this.backgroundEffect = on
-    saveBackgroundEffect(browserStorage(), on)
-    this.bgToggle?.set(on)
+  /** Selects the comic background (takes effect on the next frame). */
+  setBackground(id: BackgroundId): void {
+    this.background = id
+    saveBackground(browserStorage(), id)
+    this.bgPicker?.set(id)
+  }
+
+  /** Selects the head mask (takes effect on the next frame). */
+  setMask(id: MaskId): void {
+    this.mask = id
+    saveMask(browserStorage(), id)
+    this.maskPicker?.set(id)
   }
 
   /** Recomputes only the CSS rectangle; the canvas resolution is untouched. */
@@ -237,7 +260,8 @@ export class App {
       gl,
       nowMs,
       twos: twosIndex(nowMs),
-      backgroundEffect: this.backgroundEffect,
+      background: this.background,
+      mask: this.mask,
       size: { w: this.canvasW, h: this.canvasH },
       textures: { video: this.videoTex, mask: this.maskTex },
       maskVersion: mask.version,
@@ -322,6 +346,8 @@ export class App {
     window.removeEventListener('resize', this.onResize)
     window.removeEventListener('pagehide', this.onPageHide)
     this.recorder?.dispose()
+    this.bgPicker?.dispose()
+    this.maskPicker?.dispose()
     this.inference?.stop()
     this.camera.stop()
     const ctx = this.ctx

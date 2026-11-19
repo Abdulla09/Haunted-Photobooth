@@ -5,7 +5,7 @@ import { GlState } from '../gl/GlState.ts';
 import { Program } from '../gl/Program.ts';
 import { Quad } from '../gl/Quad.ts';
 import { disposeTarget, type Target } from '../gl/Targets.ts';
-import { PALETTE_VEC3 } from '../app/palette.ts';
+import { PALETTE_VEC3, type Vec3 } from '../app/palette.ts';
 import vert from '../shaders/fullscreen.vert.glsl?raw';
 import halftoneSrc from '../shaders/halftone.glsl?raw';
 import bgFrag from '../shaders/comic_bg.frag.glsl?raw';
@@ -17,13 +17,28 @@ import type { FrameState, RenderPass } from './Pass.ts';
 const BG_CELL_SCALE = 2.4;
 /** Per-render easing of the burst centre toward the head. */
 const CENTER_EASE = 0.35;
+/** Radial core, edge and halftone dot colours of the sunburst panel. */
+type BurstTint = readonly [core: Vec3, edge: Vec3, dot: Vec3];
+const SUNBURST_TINT: BurstTint = [PALETTE_VEC3.yellow, PALETTE_VEC3.orange, PALETTE_VEC3.dotOrange];
+/**
+ * TODO(backgrounds step): moonlit, graveyard, hellfire and cursedTv get their
+ * own shaders in the backgrounds step. Until then they reuse the sunburst
+ * shader with a placeholder tint so the picker is visibly wired.
+ */
+const PLACEHOLDER_TINTS: Record<'moonlit' | 'graveyard' | 'hellfire' | 'cursedTv', BurstTint> = {
+  moonlit: [PALETTE_VEC3.blue, PALETTE_VEC3.navy, PALETTE_VEC3.cyan],
+  graveyard: [PALETTE_VEC3.paper, PALETTE_VEC3.blue, PALETTE_VEC3.navy],
+  hellfire: [PALETTE_VEC3.orange, PALETTE_VEC3.printRed, PALETTE_VEC3.ink],
+  cursedTv: [PALETTE_VEC3.cyan, PALETTE_VEC3.blue, PALETTE_VEC3.navy],
+};
 
 /**
  * Bright comic background: the mirrored camera colour at 1/4 res (only for
  * faint room shapes; none where the person mask is), then comic_bg.frag.glsl (yellow radial field, sunburst
- * centred behind the head, bold orange halftone). Opaque output. With
- * frame.backgroundEffect off it only copies the mirrored camera image (the
- * shared colour grade still runs over it).
+ * centred behind the head, bold orange halftone). Opaque output. Dispatches
+ * on frame.background: 'plainRoom' only copies the mirrored camera image (the
+ * shared colour grade still runs over it); 'sunburst' is the panel above; the
+ * others are placeholders for now (PLACEHOLDER_TINTS).
  */
 export class ComicBackgroundPass implements RenderPass {
   readonly name = 'comic-background';
@@ -64,10 +79,24 @@ export class ComicBackgroundPass implements RenderPass {
 
   render(frame: FrameState): void {
     const target = this.pickTarget(frame);
-    if (!frame.backgroundEffect) {
-      this.drawFeed(frame, target);
-      return;
+    switch (frame.background) {
+      case 'plainRoom':
+        this.drawFeed(frame, target);
+        return;
+      case 'sunburst':
+        this.drawSunburst(frame, target, SUNBURST_TINT);
+        return;
+      case 'moonlit':
+      case 'graveyard':
+      case 'hellfire':
+      case 'cursedTv':
+        this.drawSunburst(frame, target, PLACEHOLDER_TINTS[frame.background]);
+        return;
+      default:
+        assertNever(frame.background);
     }
+  }
+  private drawSunburst(frame: FrameState, target: Target | null, tint: BurstTint): void {
     const gl = this.ctx.gl;
     const { w, h } = frame.size;
     this.q = ensureTarget(gl, this.q, w / 4, h / 4);
@@ -93,9 +122,9 @@ export class ComicBackgroundPass implements RenderPass {
     p.setFloat('uCenter', this.center);
     p.setFloat('uCell', halftoneCellPx(res[1]) * BG_CELL_SCALE);
     p.setFloat('uRays', SUNBURST_RAYS);
-    p.setFloat('uCore', PALETTE_VEC3.yellow);
-    p.setFloat('uEdge', PALETTE_VEC3.orange);
-    p.setFloat('uDot', PALETTE_VEC3.dotOrange);
+    p.setFloat('uCore', tint[0]);
+    p.setFloat('uEdge', tint[1]);
+    p.setFloat('uDot', tint[2]);
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, frame.textures.mask);
     p.setInt('uMask', 1);
@@ -117,4 +146,7 @@ export class ComicBackgroundPass implements RenderPass {
     this.feed.dispose();
     this.quad.dispose();
   }
+}
+function assertNever(x: never): never {
+  throw new Error(`comic-background: unknown background ${String(x)}`);
 }

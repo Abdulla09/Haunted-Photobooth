@@ -1,5 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import { BACKGROUND_IDS, MASK_IDS, type BackgroundId, type MaskId } from '../app/sceneOptions.ts';
 import type { PortalState } from '../portal/PortalController.ts';
 import type { FrameState, RenderPass } from './Pass.ts';
 import { Pipeline, type PipelinePasses } from './Pipeline.ts';
@@ -37,11 +38,18 @@ function makeSpies(): { passes: PipelinePasses; log: PassKey[]; resizes: Array<[
 }
 
 /** Minimal FrameState: only the fields the Pipeline and the spies read. */
-function frameStub(nowMs: number, state: PortalState, backgroundEffect: boolean, faceValid = true): FrameState {
+function frameStub(
+  nowMs: number,
+  state: PortalState,
+  background: BackgroundId,
+  faceValid = true,
+  mask: MaskId = 'skull',
+): FrameState {
   return {
     nowMs,
     twos: twosIndex(nowMs),
-    backgroundEffect,
+    background,
+    mask,
     portal: { state, scale: state === 'open' ? 1 : 0.5, quad: null },
     head: { valid: faceValid, x: 0, y: 0, size: 0, roll: 0, yaw: 0, jaw: 0 },
   } as unknown as FrameState;
@@ -58,7 +66,9 @@ const NEXT_STATES: Record<PortalState, readonly PortalState[]> = {
 interface Step {
   dt: number;
   advance: number; // 0 = hold; otherwise pick NEXT_STATES[(advance - 1) % n]
-  toggle: boolean;
+  /** A background / mask pick this frame (may equal the current one = no change). */
+  bgPick: BackgroundId | null;
+  maskPick: MaskId | null;
   resize: { w: number; h: number } | null;
   faceValid: boolean;
 }
@@ -67,7 +77,8 @@ const stepArb: fc.Arbitrary<Step> = fc.record({
   dt: fc.double({ min: 6, max: 40, noNaN: true }),
   // Mostly holds so that active runs last several seconds.
   advance: fc.oneof({ weight: 30, arbitrary: fc.constant(0) }, { weight: 1, arbitrary: fc.integer({ min: 1, max: 2 }) }),
-  toggle: fc.integer({ min: 0, max: 59 }).map((n) => n === 0),
+  bgPick: fc.option(fc.constantFrom(...BACKGROUND_IDS), { freq: 60 }),
+  maskPick: fc.option(fc.constantFrom(...MASK_IDS), { freq: 60 }),
   resize: fc.option(fc.record({ w: fc.integer({ min: 1, max: 4096 }), h: fc.integer({ min: 1, max: 4096 }) }), {
     freq: 60,
   }),
@@ -80,7 +91,7 @@ describe('Pipeline', () => {
     fc.assert(
       fc.property(
         fc.double({ min: 0, max: 1e6, noNaN: true }),
-        fc.boolean(),
+        fc.constantFrom(...BACKGROUND_IDS),
         fc.array(stepArb, { minLength: 1, maxLength: 400 }),
         (startMs, startBg, steps) => {
           const { passes, log, resizes } = makeSpies();
@@ -89,11 +100,13 @@ describe('Pipeline', () => {
           let now = startMs;
           let state: PortalState = 'closed';
           let bg = startBg;
+          let mask: MaskId = 'skull';
           // Reference model.
-          let prevBg: boolean | null = null;
+          let prevBg: BackgroundId | null = null;
+          let prevMask: MaskId | null = null;
           let prevActive = false;
           let lastComicTwos: number | null = null;
-          // Per active frame: time, whether the comic scene ran, whether it was steady (no open / resize / toggle).
+          // Per active frame: time, whether the comic scene ran, whether it was steady (no open / resize / background or mask change).
           const active: Array<{ t: number; comic: boolean; steady: boolean; run: number }> = [];
           let run = 0; // id of the current contiguous active run
 
@@ -103,7 +116,8 @@ describe('Pipeline', () => {
               const options: readonly PortalState[] = NEXT_STATES[state];
               state = options[(s.advance - 1) % options.length];
             }
-            if (s.toggle) bg = !bg;
+            if (s.bgPick) bg = s.bgPick;
+            if (s.maskPick) mask = s.maskPick;
             let resized = false;
             if (s.resize) {
               const before = resizes.length;
@@ -116,20 +130,21 @@ describe('Pipeline', () => {
               for (const r of resizes.slice(before)) expect([r[1], r[2]]).toEqual([s.resize.w, s.resize.h]);
             }
 
-            const toggled = bg !== prevBg;
+            const picked = bg !== prevBg || mask !== prevMask;
             prevBg = bg;
+            prevMask = mask;
             const isActive = state !== 'closed';
             const justOpened = isActive && !prevActive;
             const twos = twosIndex(now);
 
             log.length = 0;
-            pipeline.render(frameStub(now, state, bg, s.faceValid));
+            pipeline.render(frameStub(now, state, bg, s.faceValid, mask));
 
             if (!isActive) {
               expect(log).toEqual(['feed']);
               lastComicTwos = null;
             } else {
-              const comic = justOpened || resized || toggled || lastComicTwos === null || twos !== lastComicTwos;
+              const comic = justOpened || resized || picked || lastComicTwos === null || twos !== lastComicTwos;
               const expected: PassKey[] = comic
                 ? COMIC_ORDER.filter((k) => k !== 'mask' || s.faceValid)
                 : [];
@@ -137,13 +152,13 @@ describe('Pipeline', () => {
               expect(log).toEqual(expected);
               if (comic) lastComicTwos = twos;
               if (justOpened) run++;
-              active.push({ t: now, comic, steady: !justOpened && !resized && !toggled, run });
+              active.push({ t: now, comic, steady: !justOpened && !resized && !picked, run });
             }
             prevActive = isActive;
           }
 
           // Steady state: every 1 s window [t, t + 1000) of one active run, fully covered by
-          // frames and free of opens, resizes and toggles, has 11 to 13 comic renders.
+          // frames and free of opens, resizes and background / mask changes, has 11 to 13 comic renders.
           for (let i = 0; i < active.length; i++) {
             const end = active[i].t + 1000;
             const covered = active.some((a, k) => k > i && a.run === active[i].run && a.t >= end);
@@ -168,7 +183,7 @@ describe('Pipeline', () => {
     for (let i = 0; i < 360; i++) {
       const now = 10_000 + i * (1000 / 60);
       log.length = 0;
-      pipeline.render(frameStub(now, i === 0 ? 'opening' : 'open', true));
+      pipeline.render(frameStub(now, i === 0 ? 'opening' : 'open', 'sunburst'));
       grades += log.filter((k) => k === 'grade').length;
       composites += log.filter((k) => k === 'composite').length;
     }
@@ -178,17 +193,17 @@ describe('Pipeline', () => {
     expect(composites).toBe(360);
   });
 
-  it('runs only the feed while closed, for both background settings, across toggles and a resize', () => {
+  it('runs only the feed while closed, for any background and mask, across changes and a resize', () => {
     const { passes, log } = makeSpies();
     const pipeline = new Pipeline(passes);
-    // Background on, off, toggled back and forth every frame, with a resize midway.
-    const bgSequence = [true, true, false, false, true, false, true, true, false, false, true, false];
+    // Backgrounds and masks changing (or not) every frame, with a resize midway.
+    const bgSequence: BackgroundId[] = [...BACKGROUND_IDS, 'plainRoom', 'sunburst', 'sunburst', 'hellfire', 'plainRoom', 'moonlit'];
     const perFrame: PassKey[][] = [];
     for (let i = 0; i < bgSequence.length; i++) {
       if (i === 6) pipeline.resize(1280, 720);
       log.length = 0;
       // Steps of 50 ms so the twos index changes every frame or two.
-      pipeline.render(frameStub(5_000 + i * 50, 'closed', bgSequence[i], i % 3 !== 0));
+      pipeline.render(frameStub(5_000 + i * 50, 'closed', bgSequence[i], i % 3 !== 0, MASK_IDS[i % MASK_IDS.length]));
       perFrame.push([...log]);
     }
     for (const calls of perFrame) expect(calls).toEqual(['feed']);
