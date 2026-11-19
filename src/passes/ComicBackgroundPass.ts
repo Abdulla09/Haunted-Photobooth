@@ -12,7 +12,11 @@ import bgFrag from '../shaders/comic_bg.frag.glsl?raw';
 import feedFrag from '../shaders/feed.frag.glsl?raw';
 import moonlitFrag from '../shaders/bg_moonlit.frag.glsl?raw';
 import graveyardFrag from '../shaders/bg_graveyard.frag.glsl?raw';
+import hellfireFrag from '../shaders/bg_hellfire.frag.glsl?raw';
+import cursedTvFrag from '../shaders/bg_cursedtv.frag.glsl?raw';
 import { burstCenterUv, halftoneCellPx, SUNBURST_RAYS } from './comicMath.ts';
+import { glitchStripes, MAX_GLITCH_STRIPES, tvFrameFh } from './cursedTvScene.ts';
+import { emberUniforms, MAX_EMBERS } from './hellfireScene.ts';
 import { batUniforms, MAX_BATS, moonRadiusFh, portalBoxUv, tombstoneLayout } from './nightScene.ts';
 import type { FrameState, RenderPass } from './Pass.ts';
 
@@ -23,16 +27,7 @@ const CENTER_EASE = 0.35;
 /** Radial core, edge and halftone dot colours of the sunburst panel. */
 type BurstTint = readonly [core: Vec3, edge: Vec3, dot: Vec3];
 const SUNBURST_TINT: BurstTint = [PALETTE_VEC3.yellow, PALETTE_VEC3.orange, PALETTE_VEC3.dotOrange];
-/**
- * TODO(backgrounds step): hellfire and cursedTv get their own shaders in a
- * later step. Until then they reuse the sunburst shader with a placeholder
- * tint so the picker is visibly wired.
- */
-const PLACEHOLDER_TINTS: Record<'hellfire' | 'cursedTv', BurstTint> = {
-  hellfire: [PALETTE_VEC3.orange, PALETTE_VEC3.printRed, PALETTE_VEC3.ink],
-  cursedTv: [PALETTE_VEC3.cyan, PALETTE_VEC3.blue, PALETTE_VEC3.navy],
-};
-/** Night backgrounds: halftone period relative to the figure's. */
+/** Procedural backgrounds: halftone period relative to the figure's. */
 const NIGHT_CELL_SCALE = 2.0;
 /** Fixed tombstone layout seed. */
 const STONE_SEED = 7;
@@ -44,25 +39,28 @@ const STONE_SEED = 7;
  * - 'sunburst': the mirrored camera colour at 1/4 res (only for faint room
  *   shapes; none where the person mask is), then comic_bg.frag.glsl (yellow
  *   radial field, sunburst centred behind the head, bold orange halftone);
- * - 'moonlit' / 'graveyard': bg_moonlit / bg_graveyard.frag.glsl, fully
- *   procedural (no room), the moon / glow behind the head and the scenery
- *   framed by the portal box (nightScene.ts);
- * - the others are placeholders for now (PLACEHOLDER_TINTS).
+ * - 'moonlit' / 'graveyard' / 'hellfire' / 'cursedTv': bg_moonlit /
+ *   bg_graveyard / bg_hellfire / bg_cursedtv.frag.glsl, fully procedural
+ *   (no room), the moon / glow / halo behind the head and the scenery framed
+ *   by the portal box (nightScene.ts, hellfireScene.ts, cursedTvScene.ts).
  * Opaque output.
  */
 export class ComicBackgroundPass implements RenderPass {
   readonly name = 'comic-background';
   private ctx!: GlContext;
   private bg!: Program;
-  private moonlit!: Program;
-  private graveyard!: Program;
+  private procedural!: Record<ProceduralBg, Program>;
   private feed!: Program;
   private quad!: Quad;
   private q: Target | null = null;
   private center: [number, number] | null = null;
   private box: [number, number, number, number] | null = null;
   private moonR: number | null = null;
+  /** Eased TV set frame (cursedTvScene.tvFrameFh). */
+  private tv: number[] | null = null;
   private readonly bats = new Float32Array(MAX_BATS * 4);
+  private readonly embers = new Float32Array(MAX_EMBERS * 4);
+  private readonly glitch = new Float32Array(MAX_GLITCH_STRIPES * 4);
   private readonly stones = tombstoneLayout(STONE_SEED);
   private readonly pickTarget: (frame: FrameState) => Target | null;
 
@@ -74,8 +72,13 @@ export class ComicBackgroundPass implements RenderPass {
     this.ctx = ctx;
     const gl = ctx.gl;
     this.bg = new Program(gl, vert, withIncludes(bgFrag, halftoneSrc), 'comic_bg');
-    this.moonlit = new Program(gl, vert, withIncludes(moonlitFrag, halftoneSrc), 'bg_moonlit');
-    this.graveyard = new Program(gl, vert, withIncludes(graveyardFrag, halftoneSrc), 'bg_graveyard');
+    const make = (src: string, label: string) => new Program(gl, vert, withIncludes(src, halftoneSrc), label);
+    this.procedural = {
+      moonlit: make(moonlitFrag, 'bg_moonlit'),
+      graveyard: make(graveyardFrag, 'bg_graveyard'),
+      hellfire: make(hellfireFrag, 'bg_hellfire'),
+      cursedTv: make(cursedTvFrag, 'bg_cursedtv'),
+    };
     this.feed = new Program(gl, vert, feedFrag, 'feed');
     this.quad = new Quad(gl);
   }
@@ -106,11 +109,9 @@ export class ComicBackgroundPass implements RenderPass {
         return;
       case 'moonlit':
       case 'graveyard':
-        this.drawNight(frame, target, frame.background);
-        return;
       case 'hellfire':
       case 'cursedTv':
-        this.drawSunburst(frame, target, PLACEHOLDER_TINTS[frame.background]);
+        this.drawNight(frame, target, frame.background);
         return;
       default:
         assertNever(frame.background);
@@ -160,8 +161,8 @@ export class ComicBackgroundPass implements RenderPass {
     this.center[1] += (ty - this.center[1]) * CENTER_EASE;
   }
 
-  /** Moonlit night / Graveyard fog: one procedural full-screen draw. */
-  private drawNight(frame: FrameState, target: Target | null, id: 'moonlit' | 'graveyard'): void {
+  /** Moonlit night / Graveyard fog / Hellfire / Cursed TV: one procedural full-screen draw. */
+  private drawNight(frame: FrameState, target: Target | null, id: ProceduralBg): void {
     const gl = this.ctx.gl;
     const { w, h } = frame.size;
     this.easeCenter(frame);
@@ -174,7 +175,7 @@ export class ComicBackgroundPass implements RenderPass {
 
     const res: [number, number] = target ? [target.w, target.h] : [w, h];
     GlState.begin(gl, target, 'off', frame.size);
-    const p = id === 'moonlit' ? this.moonlit : this.graveyard;
+    const p = this.procedural[id];
     p.use();
     p.setFloat('uRes', res);
     p.setFloat('uCenter', this.center);
@@ -182,11 +183,29 @@ export class ComicBackgroundPass implements RenderPass {
     p.setFloat('uBox', this.box);
     p.setFloat('uTwos', frame.twos);
     p.setFloat('uMoonR', this.moonR);
-    if (id === 'moonlit') {
-      gl.uniform4fv(p.loc('uBats'), batUniforms(frame.twos, this.bats));
-    } else {
-      gl.uniform4fv(p.loc('uStonesA'), this.stones.a);
-      gl.uniform4fv(p.loc('uStonesB'), this.stones.b);
+    switch (id) {
+      case 'moonlit':
+        gl.uniform4fv(p.loc('uBats'), batUniforms(frame.twos, this.bats));
+        break;
+      case 'graveyard':
+        gl.uniform4fv(p.loc('uStonesA'), this.stones.a);
+        gl.uniform4fv(p.loc('uStonesB'), this.stones.b);
+        break;
+      case 'hellfire':
+        gl.uniform4fv(p.loc('uEmbers'), emberUniforms(frame.twos, this.embers));
+        break;
+      case 'cursedTv': {
+        const tf = tvFrameFh(frame.portal, res[0] / res[1]);
+        if (!this.tv) this.tv = tf;
+        for (let i = 0; i < 6; i++) this.tv[i] += (tf[i] - this.tv[i]) * CENTER_EASE;
+        const len = Math.hypot(this.tv[4], this.tv[5]) || 1;
+        p.setFloat('uFrame', [this.tv[0], this.tv[1], this.tv[2], this.tv[3]]);
+        p.setFloat('uAxis', [this.tv[4] / len, this.tv[5] / len]);
+        gl.uniform4fv(p.loc('uGlitch'), glitchStripes(frame.twos, this.glitch));
+        break;
+      }
+      default:
+        assertNever(id);
     }
     this.quad.draw();
   }
@@ -199,12 +218,14 @@ export class ComicBackgroundPass implements RenderPass {
     if (this.q) disposeTarget(gl, this.q);
     this.q = null;
     this.bg.dispose();
-    this.moonlit.dispose();
-    this.graveyard.dispose();
+    for (const p of Object.values(this.procedural)) p.dispose();
     this.feed.dispose();
     this.quad.dispose();
   }
 }
+/** Backgrounds drawn by one procedural full-screen shader. */
+type ProceduralBg = 'moonlit' | 'graveyard' | 'hellfire' | 'cursedTv';
+
 function assertNever(x: never): never {
   throw new Error(`comic-background: unknown background ${String(x)}`);
 }
