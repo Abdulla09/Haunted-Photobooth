@@ -39,9 +39,11 @@ const norm = (a) => { const l = hyp3(a[0], a[1], a[2]); return [a[0] / l, a[1] /
 function hood(x, y, z) {
   const cran = ellipsoid(x, y, z, 0, 3.0, -3.2, 9.4, 11.0, 9.7);
   const jaw = ellipsoid(x, y, z, 0, -4.6, -0.6, 7.9, 7.5, 8.3);
-  const cowl = ellipsoid(x, y, z, 0, -11.2, -3.6, 9.2, 4.6, 9.0);
+  const cowl = ellipsoid(x, y, z, 0, -11.7, -2.8, 9.9, 5.2, 9.9);
   let d = smin(cran, jaw, 3.0);
   d = smin(d, cowl, 3.2);
+  // front bib of the cowl, hanging over the collar
+  d = smin(d, ellipsoid(x, y, z, 0, -14.6, -0.8, 7.6, 4.8, 6.6), 2.5);
   return d;
 }
 
@@ -262,7 +264,7 @@ const scene = (x, y, z) => Math.min(leather(x, y, z), brass(x, y, z), glass(x, y
 // ---------------------------------------------------------------- mesh
 const t0 = Date.now();
 const H_LEATHER = 0.4, H_BRASS = 0.18, H_GLASS = 0.24;
-const rawLeather = cullHidden(surfaceNets(leather, [-10.8, -17.4, -15.4], [10.8, 15.4, 26.2], H_LEATHER), (x, y, z) => Math.min(brass(x, y, z), glass(x, y, z)));
+const rawLeather = cullHidden(surfaceNets(leather, [-10.8, -20.6, -15.4], [10.8, 15.4, 26.2], H_LEATHER), (x, y, z) => Math.min(brass(x, y, z), glass(x, y, z)));
 const lensBox = [[-7.2, -1.2, -0.5], [7.2, 6.8, 10.5]];
 const rawBrass = cullHidden(surfaceNets(brass, lensBox[0], lensBox[1], H_BRASS), (x, y, z) => Math.min(leather(x, y, z), glass(x, y, z)));
 const rawGlass = cullHidden(surfaceNets(glass, lensBox[0], lensBox[1], H_GLASS), (x, y, z) => Math.min(leather(x, y, z), brass(x, y, z)));
