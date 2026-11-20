@@ -118,7 +118,7 @@ float crease(vec3 qp, float across, float seed) {
   float c = vnoise(qp * 0.75 + vec3(seed * 5.3, across * 0.35, seed));
   c = 1.0 - abs(2.0 * c - 1.0);
   float c2 = vnoise(qp * 1.9 + vec3(across * 0.6, seed * 2.1, 7.0));
-  return 0.055 * c * c + 0.02 * c2;
+  return 0.08 * c * c + 0.025 * c2;
 }
 
 vec3 perturb(vec3 n, vec3 g) {
@@ -131,7 +131,7 @@ vec3 linenAlbedo(vec3 p, float across, vec3 qp, float seed, float fine, float wv
   vec3 alb = mix(LINEN, TEA, smoothstep(0.30, 0.80, tea) * 0.9);
   alb *= mix(0.93, 1.04, hash31(vec3(seed, 3.1, 7.7)));
   float st = fbm(p * 0.55 + vec3(11.0, 3.0, seed));
-  alb = mix(alb, STAIN, smoothstep(0.64, 0.80, st) * 0.75);
+  alb = mix(alb, STAIN, smoothstep(0.60, 0.86, st + 0.08 * vnoise(p * 3.1)) * 0.7);
   // lengthwise slubs: thread thickness drifting along the strip
   float slub = vnoise(qp * 0.45 + vec3(across * 3.2, seed * 9.0, across * 3.2));
   alb *= 0.92 + 0.12 * slub;
@@ -157,6 +157,8 @@ vec3 shade(vec3 nView, vec3 v, vec3 alb, float occ, float sheen) {
 float shirtAt(vec2 vuv, vec4 keys[CLOTH_REFS], float kw[CLOTH_REFS], float nRefs) {
   vec3 c = texture(uVideo, vuv).rgb;
   float cloth = nRefs > 0.5 ? clothMatch(c, keys, kw) : 1.0;
+  // skin is never bluer than red: blue / navy fabric (a tie, a suit) is clothing even when it matches no reference
+  cloth = max(cloth, smoothstep(0.02, 0.08, c.b - c.r));
   float skinC = skinScore(c) * (1.0 - neutralScore(c) * cloth);
   return smoothstep(0.35, 0.65, texture(uMask, vuv).r) * cloth * (1.0 - smoothstep(0.25, 0.6, skinC));
 }

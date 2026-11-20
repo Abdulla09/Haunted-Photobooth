@@ -42,7 +42,7 @@ export const MOUTH_HALF_W = 2.0;
  * the camera shows clothing in front of it, fully below .y; .z .. .w: the
  * wrap's bottom end fades out regardless (under the collar).
  */
-export const NECK_TUCK: readonly [number, number, number, number] = [-10.6, -12.2, -18.5, -20.8];
+export const NECK_TUCK: readonly [number, number, number, number] = [-10.6, -12.2, -15.8, -18.6];
 /** Neck wrap tilt (radians about z): the neck bands spiral down diagonally. */
 export const NECK_TILT = 0.28;
 
