@@ -232,7 +232,7 @@ void main() {
   float ndh = max(dot(n, h), 0.0);
   float ndv = max(dot(n, v), 0.0);
   float gloss = (1.0 - 0.35 * worn) * (0.85 + 0.15 * scuff);
-  col += KEY_TINT * gloss * (0.16 * pow(ndh, 34.0) + 0.06 * pow(ndh, 8.0)) * ao;
+  col += KEY_TINT * gloss * (0.22 * pow(ndh, 24.0) + 0.08 * pow(ndh, 6.0)) * ao;
   col += envGrad(reflect(-v, n)) * gloss * (0.025 + 0.20 * pow(1.0 - ndv, 4.0)) * ao;
 
   // Thread on top: light grey, lit, a little shine along each dash.
