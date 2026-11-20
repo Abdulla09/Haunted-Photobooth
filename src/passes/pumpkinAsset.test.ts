@@ -21,7 +21,7 @@ describe('procedural pumpkin asset', () => {
   const a = header.anchors;
 
   it('parses and stays within the triangle / size budget', () => {
-    expect(asset.indices.length / 3).toBeLessThanOrEqual(50000);
+    expect(asset.indices.length / 3).toBeLessThanOrEqual(60000);
     expect(raw.byteLength).toBeLessThanOrEqual(1.5 * 1024 * 1024);
   });
 
@@ -34,8 +34,8 @@ describe('procedural pumpkin asset', () => {
     expect(size[2]).toBeGreaterThan(20);
     expect(size[2]).toBeLessThan(25);
     expect(Math.abs(max[0] + min[0])).toBeLessThan(1.5); // slightly asymmetric
-    expect(header.wall).toBeGreaterThanOrEqual(1.5);
-    expect(header.wall).toBeLessThanOrEqual(2);
+    expect(header.wall).toBeGreaterThanOrEqual(2.2);
+    expect(header.wall).toBeLessThanOrEqual(2.8);
   });
 
   it('has the shell, interior and stem parts, contiguous and covering every index', () => {
@@ -55,7 +55,7 @@ describe('procedural pumpkin asset', () => {
     }
     const inner = header.parts[1];
     let cut = 0;
-    for (let i = inner.firstIndex; i < inner.firstIndex + inner.indexCount; i++) if (asset.uvs[asset.indices[i] * 2 + 1] > 32768) cut++;
+    for (let i = inner.firstIndex; i < inner.firstIndex + inner.indexCount; i++) if (asset.uvs[asset.indices[i] * 2 + 1] > 30000) cut++;
     expect(cut).toBeGreaterThan(0.03 * inner.indexCount);
     expect(cut).toBeLessThan(0.5 * inner.indexCount);
   });

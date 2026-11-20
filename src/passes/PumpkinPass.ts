@@ -1,12 +1,9 @@
 import type { GlContext } from '../gl/GlContext.ts';
-import { withIncludes } from '../gl/glslInclude.ts';
 import { MsaaMeshLayer } from '../gl/MsaaMeshLayer.ts';
 import { Program } from '../gl/Program.ts';
 import type { Target } from '../gl/Targets.ts';
-import halftoneSrc from '../shaders/halftone.glsl?raw';
 import pumpkinFrag from '../shaders/pumpkin.frag.glsl?raw';
 import pumpkinVert from '../shaders/pumpkin.vert.glsl?raw';
-import { halftoneCellPx } from './comicMath.ts';
 import { FACE_FAR, FACE_FOVY_RAD, FACE_NEAR, normalMat3, perspectiveMat4 } from './faceProjection.ts';
 import { loadMaskAsset, PUMPKIN_ASSET_URL, type MaskAsset, type MaskPart } from './maskAsset.ts';
 import { maskFitMatrix } from './maskFit.ts';
@@ -23,7 +20,8 @@ const DEFAULT_CANDLE: [number, number, number] = [0, -7.9, -4.1];
  * scripts/build-procedural-pumpkin.mjs), fitted onto MediaPipe's canonical
  * face (pumpkinMath.ts PUMPKIN_FIT: the carved eyes over the eyes): model =
  * face matrix * fit, view = identity, the face projection with the output
- * aspect. Comic shading with a flickering candle inside (pumpkin.frag.glsl;
+ * aspect. Soft realistic shading (fibre / bump relief in the shader) with a
+ * flickering candle lighting the inside and glowing around the cuts (pumpkin.frag.glsl;
  * the flicker changes on twos), one draw per part (shell, interior, stem)
  * into a 4x MSAA layer with depth (MsaaMeshLayer). The hollow is closed
  * except for the carving, so through the cuts only the lit inner wall shows,
@@ -44,6 +42,7 @@ export class PumpkinPass implements RenderPass {
   private readonly fit = new Float32Array(16);
   private readonly fitNormal = new Float32Array(9);
   private readonly faceNormal = new Float32Array(9);
+  private readonly normalMat = new Float32Array(9);
   private readonly proj = new Float32Array(16);
   private readonly pickTarget: (frame: FrameState) => Target | null;
 
@@ -54,7 +53,7 @@ export class PumpkinPass implements RenderPass {
   init(ctx: GlContext): void {
     this.ctx = ctx;
     const gl = ctx.gl;
-    this.program = new Program(gl, pumpkinVert, withIncludes(pumpkinFrag, halftoneSrc), 'pumpkin');
+    this.program = new Program(gl, pumpkinVert, pumpkinFrag, 'pumpkin');
     this.layer = new MsaaMeshLayer(gl, 'pumpkin');
     loadMaskAsset(PUMPKIN_ASSET_URL)
       .then((asset) => {
@@ -123,7 +122,8 @@ export class PumpkinPass implements RenderPass {
     p.setFloat('uLightDir', LIGHT_DIR);
     p.setFloat('uCandle', this.candle);
     p.setFloat('uFlicker', candleFlicker(frame.twos));
-    p.setFloat('uCell', halftoneCellPx(h));
+    mul3(this.faceNormal, this.fitNormal, this.normalMat);
+    gl.uniformMatrix3fv(p.loc('uNormalMat'), false, this.normalMat);
     gl.bindVertexArray(this.vao);
     for (const part of this.parts) {
       p.setInt('uPart', PART_ID[part.name] ?? 0);
@@ -146,4 +146,10 @@ export class PumpkinPass implements RenderPass {
     this.program.dispose();
     this.layer.dispose();
   }
+}
+
+/** out = a * b for column-major 3x3 matrices. */
+function mul3(a: Float32Array, b: Float32Array, out: Float32Array): void {
+  for (let c = 0; c < 3; c++)
+    for (let r = 0; r < 3; r++) out[c * 3 + r] = a[r] * b[c * 3] + a[3 + r] * b[c * 3 + 1] + a[6 + r] * b[c * 3 + 2];
 }

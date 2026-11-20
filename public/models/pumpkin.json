@@ -1,111 +1,111 @@
 {
  "version": 2,
  "units": "cm",
- "note": "Original procedural jack-o'-lantern (SDF + surface nets, scripts/build-procedural-pumpkin.mjs) in canonical face space, +Y up, +Z front. No texture: uv.x = ambient openness 0..1; uv.y = shell: rib groove 0..1, interior: 1 on the carving's cut faces / 0 on the inner wall, stem: 0. Anchors: the carved features on the outer skin (chin: the skin at the canonical chin height); jawHinge unused (no moving jaw).",
- "vertexCount": 24505,
- "indexCount": 144711,
+ "note": "Original procedural jack-o'-lantern (SDF + surface nets, scripts/build-procedural-pumpkin.mjs) in canonical face space, +Y up, +Z front. No texture: uv.x = ambient openness 0..1; uv.y = shell: rim glow 0..1 (1 at the edge of an opening), interior: 0 inner wall / 0.5..1 cut faces (outer skin .. inner wall), stem: 0. Anchors: the carved features on the outer skin (chin: the skin at the canonical chin height); jawHinge unused (no moving jaw).",
+ "vertexCount": 28936,
+ "indexCount": 168363,
  "indexType": "uint16",
  "uvType": "unorm16",
  "layout": {
   "positions": {
    "byteOffset": 0,
-   "byteLength": 294060
+   "byteLength": 347232
   },
   "normals": {
-   "byteOffset": 294060,
-   "byteLength": 294060
+   "byteOffset": 347232,
+   "byteLength": 347232
   },
   "uvs": {
-   "byteOffset": 588120,
-   "byteLength": 98020
+   "byteOffset": 694464,
+   "byteLength": 115744
   },
   "indices": {
-   "byteOffset": 686140,
-   "byteLength": 289422
+   "byteOffset": 810208,
+   "byteLength": 336726
   }
  },
  "parts": [
   {
    "name": "shell",
    "firstIndex": 0,
-   "indexCount": 71553,
+   "indexCount": 80049,
    "textured": false,
    "color": [
-    0.941,
-    0.478,
-    0.071
+    0.851,
+    0.325,
+    0.102
    ]
   },
   {
    "name": "interior",
-   "firstIndex": 71553,
-   "indexCount": 56427,
+   "firstIndex": 80049,
+   "indexCount": 73110,
    "textured": false,
    "color": [
-    0.965,
-    0.639,
-    0.075
+    0.949,
+    0.722,
+    0.376
    ]
   },
   {
    "name": "stem",
-   "firstIndex": 127980,
-   "indexCount": 16731,
+   "firstIndex": 153159,
+   "indexCount": 15204,
    "textured": false,
    "color": [
-    0.294,
-    0.357,
-    0.129
+    0.29,
+    0.247,
+    0.133
    ]
   }
  ],
  "bounds": {
   "min": [
-   -13.014,
-   -11.05,
-   -14.685
+   -13.309,
+   -10.637,
+   -14.716
   ],
   "max": [
-   12.334,
-   14.196,
-   7.952
+   12.444,
+   14.42,
+   7.938
   ]
  },
- "wall": 1.8,
+ "wall": 2.5,
  "candle": [
   0,
-  -7.9,
+  -6.37,
   -4.1
  ],
  "anchors": {
   "eyeL": [
    3.55,
-   2.667,
-   6.432
+   2.62,
+   6.212
   ],
   "eyeR": [
    -3.55,
-   2.667,
-   6.391
+   2.62,
+   6.212
   ],
   "noseTip": [
-   0,
-   -1.25,
-   7.985
+   0.09,
+   -1.007,
+   8.015
   ],
   "mouth": [
    0,
-   -4.25,
-   7.438
+   -5.15,
+   7.199
   ],
   "chin": [
    0,
    -9.4,
-   3.548
+   3.33
   ],
   "jawHinge": [
    0,
-   -1,
+   -1.2,
    -3.6
   ]
  }
