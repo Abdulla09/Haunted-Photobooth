@@ -3,13 +3,14 @@ import { withIncludes } from '../gl/glslInclude.ts';
 import { MsaaMeshLayer } from '../gl/MsaaMeshLayer.ts';
 import { Program } from '../gl/Program.ts';
 import type { Target } from '../gl/Targets.ts';
-import halftoneSrc from '../shaders/halftone.glsl?raw';
 import mummyFrag from '../shaders/mummy.frag.glsl?raw';
 import mummyVert from '../shaders/mummy.vert.glsl?raw';
-import { halftoneCellPx } from './comicMath.ts';
+import skinClothSrc from '../shaders/skin_cloth.glsl?raw';
+import { clothSamplePoints, NO_CLOTH_POINTS } from './clothTone.ts';
+import { headZone } from './headZone.ts';
 import { FACE_FAR, FACE_FOVY_RAD, FACE_NEAR, normalMat3, perspectiveMat4 } from './faceProjection.ts';
 import { loadMaskAsset, MUMMY_ASSET_URL, parseMummyBinding, type MaskAsset, type MaskPart } from './maskAsset.ts';
-import { buildStrips, EYE_SLIT, liveDeltas, MOUTH_SLIT, MUMMY_LANDMARKS, packStrips, STRIP_CENTER } from './mummyMath.ts';
+import { buildStrips, EYE_SLIT, liveDeltas, MOUTH_HALF_W, MOUTH_SLIT, MUMMY_LANDMARKS, NECK_TUCK, packStrips, STRIP_CENTER } from './mummyMath.ts';
 import type { FrameState, RenderPass } from './Pass.ts';
 import { LIGHT_DIR } from './SkullPass.ts';
 
@@ -26,8 +27,9 @@ const MAX_STRIPS = 24;
  * landmark offsets, so the bandaged face follows the jaw, mouth and brows
  * while the cranium follows the face matrix. The bandage strips are a strip
  * field in the fragment shader (mummyMath.ts buildStrips, mummy.frag.glsl):
- * comic linen shading with halftone, ink edges, eye slits and a mouth gap
- * that opens with the lips. One draw per part (wrap, loose ends) into a 4x
+ * soft realistic linen shading (raised strips with contact shadows, creases,
+ * weave, stains), deep eye slits and a mouth gap that opens with the lips; the
+ * neck tucks under the clothing the camera shows (skin_cloth.glsl test). One draw per part (wrap, loose ends) into a 4x
  * MSAA layer with depth. Hair / ear / neck hiding is ComicFigurePass's
  * shared head zone. Draws nothing until the asset has loaded.
  */
@@ -58,7 +60,7 @@ export class MummyPass implements RenderPass {
   init(ctx: GlContext): void {
     this.ctx = ctx;
     const gl = ctx.gl;
-    this.program = new Program(gl, mummyVert, withIncludes(mummyFrag, halftoneSrc), 'mummy');
+    this.program = new Program(gl, mummyVert, withIncludes(mummyFrag, skinClothSrc), 'mummy');
     this.layer = new MsaaMeshLayer(gl, 'mummy');
     loadMaskAsset(MUMMY_ASSET_URL)
       .then((asset) => {
@@ -145,17 +147,35 @@ export class MummyPass implements RenderPass {
     gl.uniformMatrix4fv(p.loc('uProj'), false, this.proj);
     p.setInt('uDelta', 0);
     p.setFloat('uLightDir', LIGHT_DIR);
-    p.setFloat('uCell', halftoneCellPx(h));
     p.setFloat('uStripCenter', STRIP_CENTER);
     p.setInt('uStripCount', this.stripCount);
     gl.uniform4fv(p.loc('uStrip'), this.strips);
     p.setFloat('uEyeSlit', EYE_SLIT);
     p.setFloat('uMouthSlit', MOUTH_SLIT);
+    p.setFloat('uMouthHalfW', MOUTH_HALF_W);
+    p.setFloat('uNeckTuck', NECK_TUCK);
+    p.setFloat('uViewport', [w, h]);
+    p.setInt('uOccluder', frame.hasSegmenter ? 1 : 0);
+    // Same clothing references as ComicFigurePass / the skull spine (zone space with the output aspect).
+    const neck = frame.hasSegmenter ? headZone(face)?.neck ?? null : null;
+    const lCloth = p.loc('uClothPt[0]');
+    if (lCloth) gl.uniform2fv(lCloth, neck ? clothSamplePoints(neck, w / h) : NO_CLOTH_POINTS);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, frame.textures.video);
+    p.setInt('uVideo', 1);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, frame.textures.mask);
+    p.setInt('uMask', 2);
     gl.bindVertexArray(this.vao);
     for (const part of this.parts) {
       p.setInt('uPart', PART_ID[part.name] ?? 0);
       gl.drawElements(gl.TRIANGLES, part.indexCount, gl.UNSIGNED_SHORT, part.firstIndex * 2);
     }
+    gl.bindVertexArray(null);
+    gl.bindTexture(gl.TEXTURE_2D, null); // unit 2
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, null);
     this.layer.end(target, frame.size);
   }

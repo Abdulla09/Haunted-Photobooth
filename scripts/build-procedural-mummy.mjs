@@ -1,9 +1,10 @@
 // Original procedural mummy head wrap, authored for this project: a bandaged
-// head (cranium, jaw, neck stub) whose front is MediaPipe's canonical face
+// head (cranium, jaw, an anatomical ~11-12 cm neck running down past the
+// collar line, tucked under the shirt by the shader) whose front is MediaPipe's canonical face
 // surface pushed out by FACE_OFFSET (the face mesh is Apache-2.0 MediaPipe
 // data read from the face landmarker bundle we ship, see NOTICE and
 // scripts/lib/canonical-face.mjs), polygonized with our surface-nets mesher
-// (scripts/lib/sdf-mesh.mjs), plus two loose bandage ends as ribbons. The
+// (scripts/lib/sdf-mesh.mjs), plus one short loose bandage end at the temple. The
 // bandage strips themselves are drawn procedurally in the shader
 // (src/passes/mummyMath.ts, src/shaders/mummy.frag.glsl).
 //
@@ -22,13 +23,13 @@
 // square distance weights, fading to 0 away from the face) so the front
 // follows the live face per frame; vertices above / below the lip line only
 // bind to landmarks on the same side, so the mouth opens.
-// Parts: wrap (the head), loose (the hanging ends).
+// Parts: wrap (the head and neck), loose (the short hanging end).
 // UV channel: wrap: u = ambient openness, v = lip side (1 above the mouth
 // line, 0 below, 0.5 elsewhere); loose: u = across the ribbon 0..1, v = along 0..1.
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadCanonicalFace } from './lib/canonical-face.mjs';
-import { clamp, ellipsoid, hyp3, openness, packMaskAsset, roundCone, smin, surfaceNets } from './lib/sdf-mesh.mjs';
+import { clamp, ellipsoid, hyp3, openness, packMaskAsset, smin, surfaceNets } from './lib/sdf-mesh.mjs';
 
 const ROOT = join(import.meta.dirname, '..');
 const OUT = join(ROOT, 'public', 'models');
@@ -137,9 +138,24 @@ function head(x, y, z) {
   const jaw = ellipsoid(x, y, z, 0, -4.8, -1.9, 6.7, 6.0, 7.0);
   let d = smin(cran, jaw, 2.5);
   d = smin(d, faceSolid(x, y, z), 1.2);
-  // neck stub, flaring a little at the collar so the neck and throat stay covered
-  d = smin(d, roundCone(x, y, z, [0, -7.5, -3.8], [0, -14.5, -3.0], 5.0, 6.0), 2.2);
+  // anatomical neck behind the jaw, slightly wider toward the collar, running
+  // down past the collar line (the shader tucks it under the shirt)
+  d = smin(d, neck(x, y, z), 1.0);
   return d;
+}
+
+/** Neck: NECK_TOP .. NECK_BOTTOM (centres, cm), elliptical cross-section, half-width wx, half-depth wz (top, bottom). */
+const NECK = { top: [0, -6.5, -4.4], bottom: [0, -21.0, -2.6], wx: [5.4, 5.9], wz: [5.0, 5.4] };
+function neck(x, y, z) {
+  const [t0, t1] = [NECK.top, NECK.bottom];
+  const t = clamp((t0[1] - y) / (t0[1] - t1[1]), 0, 1);
+  const cz = t0[2] + (t1[2] - t0[2]) * t;
+  const wx = NECK.wx[0] + (NECK.wx[1] - NECK.wx[0]) * t, wz = NECK.wz[0] + (NECK.wz[1] - NECK.wz[0]) * t;
+  // ellipse distance (scaled, conservative), capped at both ends
+  const k = Math.min(wx, wz);
+  const r = (Math.hypot(x / wx, (z - cz) / wz) - 1) * k;
+  const cap = Math.max(y - t0[1], t1[1] - y);
+  return Math.max(r, cap);
 }
 
 const H = 0.4;
@@ -180,10 +196,8 @@ function bind(x, y, z) {
 // ---------------------------------------------------------------- loose ends
 /** Ribbons [centre path points, width direction], width 3 cm, hanging from the wrap. */
 const RIBBONS = [
-  // from under the right cheek / jaw, down over the chest
-  { path: [[4.6, -6.6, 3.9], [5.3, -9.2, 4.6], [5.9, -12.0, 5.0], [6.3, -15.0, 5.1], [6.6, -17.6, 4.9]], wdir: [0.94, 0.12, -0.32], width: 2.9 },
-  // from the left temple behind the ear, down onto the shoulder
-  { path: [[-8.2, 3.2, -4.2], [-9.1, 0.0, -3.7], [-9.9, -3.6, -3.2], [-10.4, -7.6, -2.7], [-10.6, -11.4, -2.3]], wdir: [0.42, 0.0, 0.91], width: 2.8 },
+  // a short frayed end coming loose at the left temple, hanging a few cm past the ear
+  { path: [[-8.0, 4.6, -3.2], [-8.8, 3.0, -3.0], [-8.75, 1.3, -2.8], [-8.3, -0.5, -2.6], [-7.7, -2.2, -2.4]], wdir: [-0.30, 0.0, -0.95], width: 2.6 },
 ];
 const ALONG = 18, ACROSS = 5;
 function ribbonMesh(rb) {
@@ -287,6 +301,7 @@ const header = {
   parts,
   bounds: { min: r3(bmin), max: r3(bmax) },
   faceOffset: FACE_OFFSET,
+  neck: NECK,
   anchors: {
     eyeL: r3(CANON.eyeL),
     eyeR: r3([-CANON.eyeL[0], CANON.eyeL[1], CANON.eyeL[2]]),

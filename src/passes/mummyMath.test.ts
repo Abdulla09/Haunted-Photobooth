@@ -21,12 +21,13 @@ describe('mummy strip field', () => {
     expect(topStrip(s, [3, EYE_SLIT[1] + 0.2, 4.2])).toBeGreaterThanOrEqual(2);
   });
 
-  it('covers every point of the head', () => {
+  it('covers every point of the head and the neck', () => {
     const s = buildStrips();
     for (let y = -18; y <= 14; y += 0.5) {
       for (let a = 0; a < 360; a += 10) {
         const t = (a * Math.PI) / 180;
-        const p: V3 = [8 * Math.sin(t), y, -4 + 8 * Math.cos(t)];
+        // the head (radius 8 around the strip centre axis), the neck below the jaw (~12 cm wide)
+        const p: V3 = y > -9 ? [8 * Math.sin(t), y, -4 + 8 * Math.cos(t)] : [5.9 * Math.sin(t), y, -3.4 + 5.4 * Math.cos(t)];
         expect(topStrip(s, p)).toBeGreaterThanOrEqual(0);
       }
     }

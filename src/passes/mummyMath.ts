@@ -33,8 +33,18 @@ export interface Strip {
 }
 
 /** Front-of-face band edges (rest y at the face front, cm): the eye slit and the mouth slit between them. */
-export const EYE_SLIT: readonly [number, number] = [2.3, 3.0];
-export const MOUTH_SLIT: readonly [number, number] = [-4.6, -3.95];
+export const EYE_SLIT: readonly [number, number] = [2.4, 2.95];
+export const MOUTH_SLIT: readonly [number, number] = [-4.45, -4.1];
+/** Mouth slit half-width at rest, cm. */
+export const MOUTH_HALF_W = 2.0;
+/**
+ * Neck tuck (rest model y, cm): below .x the neck wrap starts to vanish where
+ * the camera shows clothing in front of it, fully below .y; .z .. .w: the
+ * wrap's bottom end fades out regardless (under the collar).
+ */
+export const NECK_TUCK: readonly [number, number, number, number] = [-10.6, -12.2, -18.5, -20.8];
+/** Neck wrap tilt (radians about z): the neck bands spiral down diagonally. */
+export const NECK_TILT = 0.28;
 
 const TAU = Math.PI * 2;
 const norm3 = (v: V3): V3 => {
@@ -104,18 +114,20 @@ export function buildStrips(seed = 0x4d554d59): Strip[] {
   // Base wraps: edges exactly on the slits at the front (flat there), tilted elsewhere.
   // Tilts stay small (an edge moves ~8 sin(tilt) cm at the back / sides); neighbours overlap ~0.7 cm.
   const tilt = (): number => r(-0.04, 0.04);
+  // The neck bands are parallel diagonals (a spiral wrap), each ~3.8 cm wide, overlapping ~0.8 cm.
+  const neck = (lo: number, hi: number): Strip => band(lo, hi, tilt(), NECK_TILT + tilt() * 0.5);
   const base: Strip[] = [
-    band(EYE_SLIT[1], 6.2),
-    band(5.5, 9.0, tilt(), tilt()),
-    band(8.3, 11.8, tilt(), tilt()),
-    band(11.1, 16.5, tilt()),
-    band(-0.8, EYE_SLIT[0]),
+    band(EYE_SLIT[1], 6.4),
+    band(5.7, 9.4, tilt(), tilt()),
+    band(8.7, 12.3, tilt(), tilt()),
+    band(11.5, 16.5, tilt()),
+    band(-0.7, EYE_SLIT[0]),
     band(MOUTH_SLIT[1], -0.3),
-    band(-7.8, MOUTH_SLIT[0]),
-    band(-10.8, -7.1, tilt(), tilt()),
-    band(-13.8, -10.1, tilt(), tilt()),
-    band(-16.8, -13.1, tilt(), tilt()),
-    band(-21.0, -16.1, tilt()),
+    band(-8.0, MOUTH_SLIT[0]),
+    neck(-11.0, -5.8),
+    neck(-14.3, -10.2),
+    neck(-17.6, -13.5),
+    neck(-22.0, -16.8),
   ];
   for (let i = base.length - 1; i > 0; i--) {
     const j = Math.floor(rnd() * (i + 1));
@@ -130,7 +142,7 @@ export function buildStrips(seed = 0x4d554d59): Strip[] {
     const u = perp(n);
     const full = rnd() < 0.3;
     const a0 = r(-Math.PI, Math.PI);
-    const s: Strip = { n, o: r(-4.5, 4.5), w: r(3.1, 3.8), u, a0, a1: full ? a0 + TAU : a0 + r(2.6, 5.2) };
+    const s: Strip = { n, o: r(-4.5, 4.5), w: r(3.4, 4.4), u, a0, a1: full ? a0 + TAU : a0 + r(2.6, 5.2) };
     if (KEEP_OPEN.some((p) => stripCovers(s, p))) continue;
     diag.push(s);
   }

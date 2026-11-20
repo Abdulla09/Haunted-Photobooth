@@ -22,7 +22,7 @@ describe('procedural mummy asset', () => {
   const wsum = (v: number): number => (b.weights[v * 4] + b.weights[v * 4 + 1] + b.weights[v * 4 + 2] + b.weights[v * 4 + 3]) / 65535;
 
   it('parses within the triangle / size budget, with the wrap and loose parts', () => {
-    expect(asset.indices.length / 3).toBeLessThanOrEqual(40000);
+    expect(asset.indices.length / 3).toBeLessThanOrEqual(45000);
     expect(raw.byteLength).toBeLessThanOrEqual(1.5 * 1024 * 1024);
     expect(header.parts.map((p) => p.name)).toEqual(['wrap', 'loose']);
     expect(b.rest.length).toBe(468 * 3);
@@ -34,6 +34,29 @@ describe('procedural mummy asset', () => {
     expect(min[2]).toBeLessThan(-13);
     expect(Math.min(-min[0], max[0])).toBeGreaterThan(8);
     expect(min[1]).toBeLessThan(-14);
+  });
+
+  it('has an anatomical neck: ~11-12 cm wide, narrower than the head, widening slightly toward the collar', () => {
+    const widthAt = (y0: number): number => {
+      let lo = Infinity, hi = -Infinity;
+      for (const v of wrapVerts) {
+        const [x, y] = P(v);
+        if (Math.abs(y - y0) > 0.3) continue;
+        lo = Math.min(lo, x);
+        hi = Math.max(hi, x);
+      }
+      return hi - lo;
+    };
+    const upper = widthAt(-13), lower = widthAt(-18);
+    expect(upper).toBeGreaterThan(10.5);
+    expect(lower).toBeLessThan(12.5);
+    expect(lower).toBeGreaterThanOrEqual(upper);
+    expect(upper).toBeLessThan(widthAt(2) - 4);
+  });
+
+  it('keeps the loose end short, near the temple (nothing hangs onto the shirt)', () => {
+    const loose = header.parts.find((p) => p.name === 'loose')!;
+    for (let k = loose.firstIndex; k < loose.firstIndex + loose.indexCount; k++) expect(P(asset.indices[k])[1]).toBeGreaterThan(-4);
   });
 
   it('binds the face front fully to nearby landmarks and leaves the back of the head rigid', () => {
