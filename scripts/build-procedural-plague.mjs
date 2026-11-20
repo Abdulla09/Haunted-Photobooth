@@ -2,28 +2,32 @@
 // project (no external models, scans or textures): our own interpretation of
 // the historical 17th-century beaked mask as signed distance fields: a fitted
 // leather hood covering the head, ears and jaw (wrapping under the chin into
-// a short cowl), a raised face plate with a stitched seam around it, a long
-// tapering beak curving down with a stitched ridge along the top and the
-// sides and two small nostril holes near the base, and two round glass eye
-// lenses in brass cups with riveted rims. Polygonized with our surface-nets
-// mesher (scripts/lib/sdf-mesh.mjs).
+// a short cowl), a moulded face piece layered over it (forehead to a rounded
+// chin cup under the jaw), a long smooth beak tapering to a rounded tip and
+// curving gently down, two small nostril holes near its base, and two round
+// glass eye lenses in dark bronze cups with riveted rims. Panel seams
+// (beak top and sides, round each eye, across the forehead, down the cheeks,
+// over the crown, the face piece's edge) and a row of punched holes are
+// shading data, not geometry: the shader draws the welts and the stitching.
+// Polygonized with our surface-nets mesher (scripts/lib/sdf-mesh.mjs).
 //
 //   node scripts/build-procedural-plague.mjs
 //
-// Writes (mask-asset layout, see src/passes/maskAsset.ts):
-//   public/models/plague.json   header (counts, byte layout, parts, bounds, anchors)
-//   public/models/plague.bin    Float32 positions (cm), Float32 normals, Unorm16 UVs, Uint16 indices
+// Writes (mask-asset layout, see src/passes/maskAsset.ts, plus a seam block):
+//   public/models/plague.json   header (counts, byte layout, parts, bounds, anchors, seams, holes)
+//   public/models/plague.bin    Float32 positions (cm), Float32 normals, Unorm16 UVs, Uint16 indices, Unorm16 seams
 //
 // Model space is MediaPipe's canonical face space (cm; +Y up, +Z out of the
 // face, +X = the wearer's left), so the fit is close to the identity: the
 // lenses sit in front of the canonical eyes, the beak root over the nose and
 // mouth, the hood around the head.
-// Parts (one shared vertex buffer): leather (hood + face plate + beak +
-// seams), brass (lens cups, rims, rivets), glass (the two lenses).
+// Parts (one shared vertex buffer): leather (hood + face piece + beak),
+// metal (lens cups, rims, rivets), glass (the two lenses).
 // UV channel (no image texture): u = ambient openness 0..1 (SDF probes along
-// the normal; 0 = occluded crevice), v = per part: leather: seam ridge 0..1
-// (1 on a stitched ridge); brass: 1 on the rivets; glass: radial distance
+// the normal; 0 = occluded crevice), v = per part: leather: edge wear 0..1
+// (the face piece's cut edge); metal: 1 on the rivets; glass: radial distance
 // from the lens centre 0..1.
+// Seam block (3 Unorm16 per vertex): across the nearest seam, along it, seam id.
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { clamp, cullHidden, densify, ellipsoid, hyp2, hyp3, march, mix, openness, packMaskAsset, smax, smin, surfaceNets } from './lib/sdf-mesh.mjs';
@@ -44,44 +48,27 @@ function hood(x, y, z) {
   d = smin(d, cowl, 3.2);
   // front bib of the cowl, hanging over the collar
   d = smin(d, ellipsoid(x, y, z, 0, -14.6, -0.8, 7.6, 4.8, 6.6), 2.5);
+  // rounded chin cup: the moulded face piece ends under the jaw
+  d = smin(d, ellipsoid(x, y, z, 0, -9.1, 2.1, 4.6, 3.3, 3.6), 1.6);
   return d;
 }
 
-/** Face plate outline in x/y (2-D ellipse distance, negative inside): forehead to under the chin. */
-const PLATE = { cy: -0.6, rx: 7.0, ry: 8.9 };
+/** Face plate outline in x/y (2-D ellipse distance, negative inside): forehead to under the chin cup. */
+const PLATE = { cy: -1.0, rx: 7.0, ry: 9.6 };
 function plate2(x, y) {
   const px = x / PLATE.rx, py = (y - PLATE.cy) / PLATE.ry;
   const k0 = hyp2(px, py), k1 = hyp2(px / PLATE.rx, py / PLATE.ry);
   return k1 < 1e-9 ? -PLATE.rx : (k0 * (k0 - 1)) / k1;
 }
-const PLATE_RAISE = 0.35, SEAM_R = 0.36, STITCH = 1.15;
+const PLATE_PER = 2 * Math.PI * Math.sqrt((PLATE.rx ** 2 + PLATE.ry ** 2) / 2);
+/** The face piece is a second layer of leather over the hood: ~4 mm thick, its cut edge slightly rounded. */
+const PLATE_RAISE = 0.42;
 /** Hood + raised face plate (front only). */
 function hoodPlate(x, y, z) {
   const h = hood(x, y, z);
   if (z < -2) return h;
-  const p = Math.max(h - PLATE_RAISE, plate2(x, y));
+  const p = smax(h - PLATE_RAISE, plate2(x, y), 0.16);
   return Math.min(h, p);
-}
-/** Stitched seam ridge on the plate edge: radius beaded every STITCH cm along the outline. */
-function plateSeam(x, y, z) {
-  if (z < -1) return Infinity;
-  const e = plate2(x, y);
-  if (Math.abs(e) > 2) return Infinity;
-  const h = hood(x, y, z) - PLATE_RAISE * 0.5;
-  const ang = Math.atan2((y - PLATE.cy) / PLATE.ry, x / PLATE.rx);
-  const per = 2 * Math.PI * Math.sqrt((PLATE.rx ** 2 + PLATE.ry ** 2) / 2);
-  const bead = 0.07 * Math.cos((ang * per) / STITCH);
-  return hyp2(e, h) - SEAM_R - bead;
-}
-/** Seam along the crown's midline, from the plate edge over the top to the back. */
-function crownSeam(x, y, z) {
-  if (Math.abs(x) > 2 || y < -2) return Infinity;
-  const e = plate2(x, y);
-  const fade = clamp((e + 0.2) / 1.2, 0, 1) * clamp((y + 2) / 4, 0, 1);
-  if (fade <= 0) return Infinity;
-  const h = hood(x, y, z);
-  const bead = 0.06 * Math.cos(((y * 0.6 - z) * 2 * Math.PI) / STITCH);
-  return hyp2(x, h) - SEAM_R * fade - bead * fade + 0.02;
 }
 
 // ---------------------------------------------------------------- beak
@@ -123,33 +110,29 @@ function beakBody(x, y, z) {
   // slightly peaked top: the cross-section rises toward the ridge
   const cs = hyp2(f.qx / BEAK_SX, f.qu);
   const up = cs > 1e-6 ? Math.max(f.qu / cs, 0) : 0;
-  const r = f.r * (1 + 0.06 * up ** 6);
+  const r = f.r * (1 + 0.035 * up ** 4);
   const radial = (cs - r) * BEAK_SX;
   // capped at both ends (the root end is buried in the hood)
   const capped = (f.s >= BEAK_LEN - 1e-6 && f.qa > 0) || (f.s <= 1e-6 && f.qa < 0);
   return capped ? hyp2(Math.max(radial, 0), f.qa) + Math.min(radial, 0) : radial;
 }
-/** Stitched ridges along the beak top and both sides (fading out near the tip). */
-function beakSeams(x, y, z) {
-  if (z < 4) return Infinity;
+/** Beak panel seams (top and both sides, stopping short of the tip): [across cm (signed), along cm] or null. */
+function beakSeamAt(x, y, z) {
+  if (z < 4) return null;
   const f = beakFrame(x, y, z);
-  const fade = clamp((BEAK_LEN - f.s) / 2.5, 0, 1);
-  if (fade <= 0) return Infinity;
+  if (f.s > BEAK_LEN - 1.2) return null;
   const cs = hyp2(f.qx / BEAK_SX, f.qu);
-  if (Math.abs(cs - f.r) > 1.5) return Infinity;
-  const bead = 0.06 * Math.cos((f.s * 2 * Math.PI) / STITCH);
-  const rr = mix(0.18, SEAM_R, clamp(f.r / 2.5, 0, 1)) * fade;
-  // angular position around the axis, in arc length (cm) from each seam line
+  if (Math.abs(cs - f.r) > 1.2) return null;
   const ang = Math.atan2(f.qu, f.qx / BEAK_SX);
-  const radial = (cs - f.r) * BEAK_SX;
-  let d = Infinity;
+  let best = null;
   for (const a0 of [Math.PI / 2, 0, Math.PI]) {
-    let da = Math.abs(ang - a0);
-    if (da > Math.PI) da = 2 * Math.PI - da;
+    let da = ang - a0;
+    if (da > Math.PI) da -= 2 * Math.PI;
+    if (da < -Math.PI) da += 2 * Math.PI;
     const w = da * f.r * (a0 === Math.PI / 2 ? 1 : BEAK_SX);
-    d = Math.min(d, hyp2(w, radial) - rr - bead * fade);
+    if (!best || Math.abs(w) < Math.abs(best[0])) best = [w, f.s, a0 === Math.PI / 2 ? 7 : a0 === 0 ? 8 : 9];
   }
-  return d;
+  return best;
 }
 /** Nostril holes: two small breathing holes on the upper sides of the beak near the root. */
 function nostrilDirs() {
@@ -190,14 +173,10 @@ function nostrils(x, y, z) {
   return d;
 }
 
-function leatherBase(x, y, z) {
+function leather(x, y, z) {
   let d = smin(hoodPlate(x, y, z), beakBody(x, y, z), 1.1);
   return smax(d, -nostrils(x, y, z), 0.12);
 }
-function seams(x, y, z) {
-  return Math.min(plateSeam(x, y, z), crownSeam(x, y, z), beakSeams(x, y, z));
-}
-const leather = (x, y, z) => smin(leatherBase(x, y, z), seams(x, y, z), 0.12);
 
 // ---------------------------------------------------------------- lenses
 /** Lens centres (at the lens plane) and outward axes; the cups stand ~1.6 cm proud of the face plate, axes turned out 14 degrees. */
@@ -261,15 +240,64 @@ const glass = (x, y, z) => Math.min(...LENSES.map((L) => glassOne(x, y, z, L)));
 
 const scene = (x, y, z) => Math.min(leather(x, y, z), brass(x, y, z), glass(x, y, z));
 
+// ---------------------------------------------------------------- seams
+// Panel seams for the shader (stitch dashes, welts): per leather vertex the
+// signed distance across the nearest seam (cm), the distance along it (cm)
+// and its id / SEAM_IDS (0 = the face piece's lapped edge: one stitch row just
+// inside it; 1..9 = butted seams with a raised welt and a row on each side;
+// SEAM_IDS = none). The shader drops stitches on triangles whose vertices
+// belong to different seams.
+const SEAM_FAR = 2.5, ALONG_LO = -30, ALONG_SPAN = 100, SEAM_IDS = 10;
+const RING_R = 3.45;
+const foreheadY = (x) => 7.1 - 0.022 * x * x;
+const cheekX = (y) => 5.25 + 0.07 * y;
+/** [across, along, id] of the nearest seam. */
+function seamAt(x, y, z) {
+  let best = [SEAM_FAR, 0, SEAM_IDS];
+  const take = (a, s, k) => { if (Math.abs(a) < Math.abs(best[0])) best = [a, s, k]; };
+  const e = plate2(x, y);
+  const front = z > -1.5;
+  if (front && e > -2.5 && e < 2.5) {
+    // 0 at the top of the face piece, +-pi under the chin (the wrap is hidden there)
+    const ang = Math.atan2(x / PLATE.rx, (y - PLATE.cy) / PLATE.ry);
+    take(e, (ang * PLATE_PER) / (2 * Math.PI), 0);
+  }
+  // crown: midline from the forehead seam over the top and down the back
+  if (Math.abs(x) < SEAM_FAR && y > -3 && (e > 0 || y > foreheadY(x))) take(x, 9.8 * Math.atan2(z + 3.2, y - 3.0), 1);
+  if (front && e < 0) {
+    take(y - foreheadY(x), x, 2); // across the forehead, above the lenses
+    if (y < -0.2) take(Math.abs(x) - cheekX(y), y, x > 0 ? 3 : 4); // down the cheeks to the chin cup
+  }
+  if (front) for (const L of LENSES) {
+    const [a, rl, ang] = lensLocal(x, y, z, L);
+    if (a > -4 && a < 1.5 && rl < RING_R + SEAM_FAR) take(rl - RING_R, ang * RING_R * L.sx, L.sx > 0 ? 5 : 6);
+  }
+  const b = beakSeamAt(x, y, z);
+  if (b) take(b[0], b[1], b[2]);
+  return best;
+}
+
+// ---------------------------------------------------------------- punched holes
+/** A row of punched breathing holes on the hood just above the face piece's top edge. */
+const HOLE_N = 10, HOLE_R = 0.2;
+const HOLES = [];
+for (let i = 0; i < HOLE_N; i++) {
+  const th = ((-48 + (96 * i) / (HOLE_N - 1)) * Math.PI) / 180;
+  const hx = (PLATE.rx + 1.0) * Math.sin(th), hy = PLATE.cy + (PLATE.ry + 1.0) * Math.cos(th);
+  const hit = march(leather, [hx, hy, 30], [0, 0, -1], 40);
+  if (!hit) throw new Error('no hood surface for a punched hole');
+  HOLES.push(r3(hit));
+}
+
 // ---------------------------------------------------------------- mesh
 const t0 = Date.now();
-const H_LEATHER = 0.4, H_BRASS = 0.18, H_GLASS = 0.24;
+const H_LEATHER = 0.37, H_BRASS = 0.18, H_GLASS = 0.24;
 const rawLeather = cullHidden(surfaceNets(leather, [-10.8, -20.6, -15.4], [10.8, 15.4, 26.2], H_LEATHER), (x, y, z) => Math.min(brass(x, y, z), glass(x, y, z)));
 const lensBox = [[-7.2, -1.2, -0.5], [7.2, 6.8, 10.5]];
 const rawBrass = cullHidden(surfaceNets(brass, lensBox[0], lensBox[1], H_BRASS), (x, y, z) => Math.min(leather(x, y, z), glass(x, y, z)));
 const rawGlass = cullHidden(surfaceNets(glass, lensBox[0], lensBox[1], H_GLASS), (x, y, z) => Math.min(leather(x, y, z), brass(x, y, z)));
 
-const allPos = [], allNor = [], allUv = [], allIdx = [], parts = [], stats = [];
+const allPos = [], allNor = [], allUv = [], allSeam = [], allIdx = [], parts = [], stats = [];
 let vbase = 0;
 function addPart(name, m, uvOf, color) {
   const remap = new Map();
@@ -284,6 +312,8 @@ function addPart(name, m, uvOf, color) {
       allPos.push(x, y, z);
       allNor.push(nx, ny, nz);
       allUv.push(openness(scene, x, y, z, nx, ny, nz), uvOf(x, y, z));
+      const sm = name === 'leather' ? seamAt(x, y, z) : [SEAM_FAR, 0, SEAM_IDS];
+      allSeam.push((clamp(sm[0], -SEAM_FAR, SEAM_FAR) + SEAM_FAR) / (2 * SEAM_FAR), (sm[1] - ALONG_LO) / ALONG_SPAN, sm[2] / SEAM_IDS);
     }
     allIdx.push(k);
   }
@@ -292,8 +322,14 @@ function addPart(name, m, uvOf, color) {
   stats.push(`${name}: ${remap.size} verts, ${m.tris.length / 3} tris`);
 }
 const srgb = (hex) => [0, 2, 4].map((i) => Math.round((parseInt(hex.slice(1 + i, 3 + i), 16) / 255) * 1000) / 1000);
-addPart('leather', rawLeather, (x, y, z) => clamp(1 - (seams(x, y, z) - leatherBase(x, y, z) + 0.05) / 0.35, 0, 1), srgb('#2A1C14'));
-addPart('brass', rawBrass, (x, y, z) => (rivets(x, y, z) < 0.05 ? 1 : 0), srgb('#B8862B'));
+/** Leather wear 0..1: the face piece's cut edge (rubbed lighter), the beak ridge. */
+function wearAt(x, y, z) {
+  let w = 0;
+  if (z > -1.5) w = Math.max(w, clamp(1 - Math.abs(plate2(x, y) + 0.12) / 0.32, 0, 1));
+  return w;
+}
+addPart('leather', rawLeather, wearAt, srgb('#262423'));
+addPart('metal', rawBrass, (x, y, z) => (rivets(x, y, z) < 0.05 ? 1 : 0), srgb('#2E2C2A'));
 addPart('glass', rawGlass, (x, y, z) => {
   let best = Infinity;
   for (const L of LENSES) best = Math.min(best, lensLocal(x, y, z, L)[1]);
@@ -324,11 +360,15 @@ const anchors = {
 const n = vbase, m = allIdx.length;
 const bmin = [Infinity, Infinity, Infinity], bmax = [-Infinity, -Infinity, -Infinity];
 for (let v = 0; v < n; v++) for (let c = 0; c < 3; c++) { bmin[c] = Math.min(bmin[c], allPos[v * 3 + c]); bmax[c] = Math.max(bmax[c], allPos[v * 3 + c]); }
-const { bin, layout } = packMaskAsset(allPos, allNor, allUv, allIdx);
+const { bin: base, layout } = packMaskAsset(allPos, allNor, allUv, allIdx);
+const seamB = Buffer.from(new Uint16Array(allSeam.map((u) => Math.round(clamp(u, 0, 1) * 65535))).buffer);
+const pad = Buffer.alloc((4 - (base.length % 4)) % 4);
+const seams = { byteOffset: base.length + pad.length, byteLength: seamB.length, across: [-SEAM_FAR, SEAM_FAR], along: [ALONG_LO, ALONG_LO + ALONG_SPAN], ids: SEAM_IDS };
+const bin = Buffer.concat([base, pad, seamB]);
 const header = {
   version: 2,
   units: 'cm',
-  note: 'Original procedural plague doctor mask (SDF + surface nets, scripts/build-procedural-plague.mjs) in canonical face space, +Y up, +Z front. No texture: uv.x = ambient openness 0..1; uv.y = leather: stitched seam ridge 0..1, brass: 1 on the rivets, glass: radial distance from the lens centre 0..1. Anchors: eyes = lens centres; noseTip / mouth inside the beak root; chin = the hood front at the canonical chin height; jawHinge unused (no moving jaw).',
+  note: 'Original procedural plague doctor mask (SDF + surface nets, scripts/build-procedural-plague.mjs) in canonical face space, +Y up, +Z front. No texture: uv.x = ambient openness 0..1; uv.y = leather: edge wear 0..1, metal: 1 on the rivets, glass: radial distance from the lens centre 0..1. seams: 3 unorm16 per vertex (across the nearest seam, cm in seams.across; along it, cm in seams.along; seam id / seams.ids: 0 the lapped face-piece edge, 1..ids-1 butted welt seams, ids = none). holes: punched hole centres, model cm (radius holeRadius). Anchors: eyes = lens centres; noseTip / mouth inside the beak root; chin = the hood front at the canonical chin height; jawHinge unused (no moving jaw).',
   vertexCount: n,
   indexCount: m,
   indexType: 'uint16',
@@ -338,6 +378,9 @@ const header = {
   bounds: { min: r3(bmin), max: r3(bmax) },
   beakTip: r3(tip.slice(0, 3)),
   lensRadius: LENS_R,
+  seams,
+  holes: HOLES,
+  holeRadius: HOLE_R,
   anchors,
 };
 writeFileSync(join(OUT, 'plague.bin'), bin);

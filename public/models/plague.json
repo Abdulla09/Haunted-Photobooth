@@ -1,55 +1,55 @@
 {
  "version": 2,
  "units": "cm",
- "note": "Original procedural plague doctor mask (SDF + surface nets, scripts/build-procedural-plague.mjs) in canonical face space, +Y up, +Z front. No texture: uv.x = ambient openness 0..1; uv.y = leather: stitched seam ridge 0..1, brass: 1 on the rivets, glass: radial distance from the lens centre 0..1. Anchors: eyes = lens centres; noseTip / mouth inside the beak root; chin = the hood front at the canonical chin height; jawHinge unused (no moving jaw).",
- "vertexCount": 26500,
- "indexCount": 157014,
+ "note": "Original procedural plague doctor mask (SDF + surface nets, scripts/build-procedural-plague.mjs) in canonical face space, +Y up, +Z front. No texture: uv.x = ambient openness 0..1; uv.y = leather: edge wear 0..1, metal: 1 on the rivets, glass: radial distance from the lens centre 0..1. seams: 3 unorm16 per vertex (across the nearest seam, cm in seams.across; along it, cm in seams.along; seam id / seams.ids: 0 the lapped face-piece edge, 1..ids-1 butted welt seams, ids = none). holes: punched hole centres, model cm (radius holeRadius). Anchors: eyes = lens centres; noseTip / mouth inside the beak root; chin = the hood front at the canonical chin height; jawHinge unused (no moving jaw).",
+ "vertexCount": 29475,
+ "indexCount": 174804,
  "indexType": "uint16",
  "uvType": "unorm16",
  "layout": {
   "positions": {
    "byteOffset": 0,
-   "byteLength": 318000
+   "byteLength": 353700
   },
   "normals": {
-   "byteOffset": 318000,
-   "byteLength": 318000
+   "byteOffset": 353700,
+   "byteLength": 353700
   },
   "uvs": {
-   "byteOffset": 636000,
-   "byteLength": 106000
+   "byteOffset": 707400,
+   "byteLength": 117900
   },
   "indices": {
-   "byteOffset": 742000,
-   "byteLength": 314028
+   "byteOffset": 825300,
+   "byteLength": 349608
   }
  },
  "parts": [
   {
    "name": "leather",
    "firstIndex": 0,
-   "indexCount": 122802,
+   "indexCount": 140640,
    "textured": false,
    "color": [
-    0.165,
-    0.11,
-    0.078
+    0.149,
+    0.141,
+    0.137
    ]
   },
   {
-   "name": "brass",
-   "firstIndex": 122802,
-   "indexCount": 30066,
+   "name": "metal",
+   "firstIndex": 140640,
+   "indexCount": 30018,
    "textured": false,
    "color": [
-    0.722,
-    0.525,
-    0.169
+    0.18,
+    0.173,
+    0.165
    ]
   },
   {
    "name": "glass",
-   "firstIndex": 152868,
+   "firstIndex": 170658,
    "indexCount": 4146,
    "textured": false,
    "color": [
@@ -61,14 +61,14 @@
  ],
  "bounds": {
   "min": [
-   -9.898,
-   -19.398,
-   -12.896
+   -9.894,
+   -19.399,
+   -12.899
   ],
   "max": [
-   9.898,
-   14.345,
-   25.063
+   9.894,
+   13.997,
+   25.056
   ]
  },
  "beakTip": [
@@ -77,16 +77,82 @@
   24.8
  ],
  "lensRadius": 2.05,
+ "seams": {
+  "byteOffset": 1174908,
+  "byteLength": 176850,
+  "across": [
+   -2.5,
+   2.5
+  ],
+  "along": [
+   -30,
+   70
+  ],
+  "ids": 10
+ },
+ "holes": [
+  [
+   -5.945,
+   6.093,
+   3.801
+  ],
+  [
+   -4.852,
+   7.428,
+   4.133
+  ],
+  [
+   -3.59,
+   8.473,
+   4.355
+  ],
+  [
+   -2.205,
+   9.189,
+   4.489
+  ],
+  [
+   -0.744,
+   9.554,
+   4.552
+  ],
+  [
+   0.744,
+   9.554,
+   4.552
+  ],
+  [
+   2.205,
+   9.189,
+   4.489
+  ],
+  [
+   3.59,
+   8.473,
+   4.355
+  ],
+  [
+   4.852,
+   7.428,
+   4.133
+  ],
+  [
+   5.945,
+   6.093,
+   3.801
+  ]
+ ],
+ "holeRadius": 0.2,
  "anchors": {
   "eyeL": [
    3.664,
    2.802,
-   7.532
+   7.61
   ],
   "eyeR": [
    -3.664,
    2.802,
-   7.532
+   7.61
   ],
   "noseTip": [
    0,
@@ -101,7 +167,7 @@
   "chin": [
    0,
    -9.4,
-   7.716
+   7.518
   ],
   "jawHinge": [
    0,

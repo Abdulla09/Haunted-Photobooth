@@ -35,10 +35,11 @@ export const PUMPKIN_ASSET_URL: MaskAssetUrl = {
 
 /**
  * Procedural plague doctor mask (scripts/build-procedural-plague.mjs), same
- * layout, modelled in canonical face space: parts leather (hood, face plate,
- * beak, stitched seams), brass (lens cups, rims, rivets), glass (lenses);
- * uv.y = seam ridge on the leather, 1 on the rivets, radial distance from
- * the lens centre on the glass.
+ * layout plus a seam block, modelled in canonical face space: parts leather
+ * (hood, face piece, beak), metal (lens cups, rims, rivets), glass (lenses);
+ * uv.y = edge wear on the leather, 1 on the rivets, radial distance from the
+ * lens centre on the glass; header.seams: per vertex across / along the
+ * nearest panel seam (cm) and its kind; header.holes: punched hole centres.
  */
 export const PLAGUE_ASSET_URL: MaskAssetUrl = {
   header: '/models/plague.json',
@@ -75,7 +76,7 @@ export type MaskPartName =
   | 'interior'
   | 'stem'
   | 'leather'
-  | 'brass'
+  | 'metal'
   | 'glass'
   | 'wrap'
   | 'loose';
@@ -107,6 +108,29 @@ export interface MaskAssetHeader {
   binding?: { joints: Range; weights: Range };
   /** Mummy: rest landmarks, 468 * 3 model cm (mirrored canonical). */
   rest?: number[];
+  /** Plague doctor: per-vertex seam block (3 unorm16: across, along, seam id / ids), the cm ranges across / along map to, the id count (0 = the lapped face-piece edge, 1..ids-1 butted welt seams, ids = none). */
+  seams?: Range & { across: [number, number]; along: [number, number]; ids: number };
+  /** Plague doctor: punched hole centres, model cm. */
+  holes?: [number, number, number][];
+  holeRadius?: number;
+}
+
+export interface PlagueSeams {
+  /** Unorm16, 3 per vertex: across, along, seam id / ids. */
+  data: Uint16Array;
+  ids: number;
+  /** across lo, across span, along lo, along span (cm). */
+  range: [number, number, number, number];
+}
+
+/** The plague doctor's seam block from a parsed asset's header and binary. Throws on any mismatch. */
+export function parsePlagueSeams(header: MaskAssetHeader, bin: ArrayBuffer): PlagueSeams {
+  const s = header.seams;
+  const n = header.vertexCount;
+  if (!s || s.byteLength !== n * 6 || s.byteOffset % 2 !== 0 || s.byteOffset + s.byteLength > bin.byteLength) throw new Error('plague: bad seam block');
+  const [a0, a1] = s.across, [l0, l1] = s.along;
+  if (![a0, a1, l0, l1].every(Number.isFinite) || !(a1 > a0 && l1 > l0) || !(Number.isInteger(s.ids) && s.ids > 0)) throw new Error('plague: bad seam ranges');
+  return { data: new Uint16Array(bin, s.byteOffset, n * 3), range: [a0, a1 - a0, l0, l1 - l0], ids: s.ids };
 }
 
 export interface MummyBinding {

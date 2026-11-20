@@ -1,141 +1,243 @@
 #version 300 es
 precision highp float;
 
-// Procedural plague doctor mask, comic shading: flat cel bands, fine
-// 45-degree halftone dots (darker dots of the same hue) in the midtones,
-// thin ink on the silhouette (the grade adds the print misregistration).
-// uPart: 0 leather (hood, face plate, beak, seams), 1 brass (lens cups,
-//   rims, rivets), 2 glass (the lenses).
-//   leather: dark brown-black #2A1C14 -> #4A3222 lit in three bands with a
-//     subtle procedural grain (model-space value noise); the stitched seam
-//     ridges (vUv.y ~ 1) a lighter worn brown on their lit side;
-//   brass: #B8862B in three bands with a hard bright glint, rivets a touch
-//     brighter (vUv.y = 1);
-//   glass: opaque dark green-black with a faint reflection gradient, a strong
-//     curved white highlight (an arc on the light side of the dome, vUv.y =
-//     radial distance from the lens centre) and a small second glint.
+// Procedural plague doctor mask, soft realistic shading (no cel bands, no
+// halftone; the shared grade still adds grain and misregistration).
+// uPart: 0 leather (hood, face piece, beak), 1 metal (lens cups, rims,
+//   rivets), 2 glass (the lenses).
+//   leather: near-black charcoal (#1B1A1A .. #2E2B29) with a subtle warm /
+//     cool drift; pebble grain and fine pores as normal perturbation in model
+//     space (faded out before they alias), soft low-frequency creases; wrapped
+//     diffuse from the key light (upper left), an ambient that never goes
+//     black, a semi-gloss specular (broad lobe + softer sheen + Fresnel rim)
+//     dulled in the pores; panel seams from the seam block (vSeam: across cm,
+//     along cm, seam id): butted seams get a raised welt with a centre crease and
+//     a row of light grey saddle-stitch dashes on each side, the face piece's
+//     lapped edge one row just inside it; welts and the cut edge (vUv.y) are
+//     rubbed lighter; a row of punched holes (uHoles);
+//   metal: blackened bronze, a dim environment reflection, a soft highlight,
+//     rubbed lighter on the rivets (vUv.y = 1) and the open rim edges;
+//   glass: opaque, near black, a curved environment reflection (sky / horizon
+//     / ground gradient seen in the dome) with a Fresnel rise and a sharp
+//     highlight of the key light; vUv.y = radial distance from the lens centre.
 // vUv.x = ambient openness (crevices darker). Output is premultiplied (opaque).
-// htCoverage: halftone.glsl (inserted after the header).
 
 uniform highp int uPart;
 uniform vec3 uLightDir;   // normalized, view space
-uniform float uCell;      // halftone cell, output px
-uniform mat3 uFitNormal;  // model -> canonical normals (lens axes to view space)
-uniform mat3 uFaceNormal; // canonical -> view normals
+uniform mat3 uNormalMat;  // model normal -> view normal (face * fit, inverse transpose)
+uniform vec3 uHoles[12];  // punched hole centres, model cm
+uniform int uHoleCount;
+uniform float uHoleR;     // cm
+uniform float uSeamIds;   // seam id = vSeam.z * uSeamIds (0 lapped edge, 1.. butted, uSeamIds none)
 in vec3 vNView;
 in vec3 vPosView;
 in vec3 vPosModel;
 in vec3 vNModel;
 in vec2 vUv;
+in vec3 vSeam;
 out vec4 outColor;
 
-const vec3 INK = vec3(0.039, 0.039, 0.063);       // #0A0A10
-const vec3 LE_HI = vec3(0.290, 0.196, 0.133);     // #4A3222 lit leather
-const vec3 LE_MID = vec3(0.220, 0.145, 0.098);    // #382519
-const vec3 LE_LO = vec3(0.165, 0.110, 0.078);     // #2A1C14
-const vec3 LE_DEEP = vec3(0.098, 0.063, 0.047);   // #19100C crevices
-const vec3 LE_SHEEN = vec3(0.420, 0.300, 0.210);  // #6B4D36 worn sheen / seams
-const vec3 BR_HI = vec3(0.886, 0.706, 0.333);     // #E2B455
-const vec3 BR_MID = vec3(0.722, 0.525, 0.169);    // #B8862B
-const vec3 BR_LO = vec3(0.478, 0.329, 0.094);     // #7A5418
-const vec3 BR_GLINT = vec3(1.0, 0.957, 0.792);    // #FFF4CA
-const vec3 GL_DARK = vec3(0.035, 0.067, 0.051);   // #09110D
-const vec3 GL_REFL = vec3(0.110, 0.208, 0.169);   // #1C352B reflection gradient
-const vec3 WHITE = vec3(1.0);
+const vec3 LE_COOL = vec3(0.106, 0.102, 0.106);   // #1B1A1B
+const vec3 LE_WARM = vec3(0.180, 0.169, 0.161);   // #2E2B29
+const vec3 LE_WORN = vec3(0.300, 0.285, 0.270);   // rubbed edges
+const vec3 LE_INSIDE = vec3(0.045, 0.040, 0.038);
+const vec3 THREAD = vec3(0.50, 0.49, 0.47);       // light grey linen
+const vec3 HOLE = vec3(0.012, 0.011, 0.011);
+const vec3 MT_BASE = vec3(0.13, 0.115, 0.10);     // blackened bronze
+const vec3 MT_SPEC = vec3(0.78, 0.68, 0.55);
+const vec3 MT_WORN = vec3(0.36, 0.30, 0.23);
+const vec3 GL_BASE = vec3(0.012, 0.014, 0.016);
+const vec3 KEY_TINT = vec3(1.0, 0.96, 0.90);
+const vec3 AMB_TINT = vec3(0.80, 0.82, 0.88);
 
-const float WRAP = 0.3;
-/** Lens axes in model space: turned out 14 degrees (build-procedural-plague.mjs LENSES). */
-const vec3 AXIS_L = vec3(0.2417, 0.0400, 0.9695);
-const vec3 AXIS_R = vec3(-0.2417, 0.0400, 0.9695);
+const float WRAP = 0.35;
+const float KEY = 0.95;
 
-// Three flat bands with halftone dots of `dots` across the middle band.
-vec3 celBands(float t, vec3 hi, vec3 mid, vec3 lo, vec3 dots, vec2 bands) {
-  vec2 px = gl_FragCoord.xy;
-  if (t > bands.y) return hi;
-  if (t < bands.x) return lo;
-  float k = (t - bands.x) / (bands.y - bands.x);
-  return mix(dots, mid, htCoverage(mix(0.55, 1.0, k), px, uCell));
+float hash31(vec3 p) {
+  p = fract(p * 0.1031);
+  p += dot(p, p.zyx + 31.32);
+  return fract((p.x + p.y) * p.z);
 }
 
-// Ink on the silhouette: where the surface turns away from the viewer.
-float rimInk(vec3 n, vec3 v, float th) {
-  float ndv = dot(n, v);
-  float aa = max(fwidth(ndv), 1e-3);
-  return 1.0 - smoothstep(th - aa, th + aa, ndv);
-}
-
-float hash3(vec3 p) {
-  p = fract(p * 0.3183099 + 0.1);
-  p *= 17.0;
-  return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
-}
-// Value noise, 0..1.
 float vnoise(vec3 p) {
   vec3 i = floor(p), f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(mix(hash3(i), hash3(i + vec3(1, 0, 0)), f.x), mix(hash3(i + vec3(0, 1, 0)), hash3(i + vec3(1, 1, 0)), f.x), f.y),
-             mix(mix(hash3(i + vec3(0, 0, 1)), hash3(i + vec3(1, 0, 1)), f.x), mix(hash3(i + vec3(0, 1, 1)), hash3(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+  vec3 u = f * f * (3.0 - 2.0 * f);
+  float a = hash31(i), b = hash31(i + vec3(1, 0, 0));
+  float c = hash31(i + vec3(0, 1, 0)), d = hash31(i + vec3(1, 1, 0));
+  float e = hash31(i + vec3(0, 0, 1)), f1 = hash31(i + vec3(1, 0, 1));
+  float g = hash31(i + vec3(0, 1, 1)), h = hash31(i + vec3(1, 1, 1));
+  return mix(mix(mix(a, b, u.x), mix(c, d, u.x), u.y), mix(mix(e, f1, u.x), mix(g, h, u.x), u.y), u.z);
+}
+
+float fbm(vec3 p) {
+  float s = 0.0, a = 0.5;
+  for (int i = 0; i < 3; i++) {
+    s += a * vnoise(p);
+    p = p * 2.03 + vec3(1.7, 9.2, 3.1);
+    a *= 0.5;
+  }
+  return s / 0.875;
+}
+
+// Leather relief, cm: soft creases (always resolvable), pebble grain and
+// pores (faded by fine: 1 when resolvable, 0 when they would alias).
+float leatherRelief(vec3 p, vec2 fine) {
+  float crease = vnoise(vec3(p.x * 0.55, p.y * 1.3, p.z * 0.55) + 4.0);
+  crease = 0.05 * (1.0 - abs(2.0 * crease - 1.0));
+  float pebble = vnoise(p * 6.5);
+  float pore = smoothstep(0.62, 0.9, vnoise(p * 15.0 + 2.0));
+  return crease + fine.x * 0.010 * pebble - fine.y * 0.006 * pore;
+}
+
+// Model-space normal perturbed by the gradient of a relief height field.
+vec3 perturb(vec3 n, vec3 g) {
+  return normalize(n - (g - dot(g, n) * n));
+}
+
+// Sky / horizon / ground environment seen in a reflection (view space, y up).
+vec3 envGrad(vec3 r) {
+  vec3 sky = vec3(0.62, 0.66, 0.72), hor = vec3(0.34, 0.33, 0.32), gnd = vec3(0.05, 0.045, 0.04);
+  vec3 c = mix(gnd, hor, smoothstep(-0.5, 0.1, r.y));
+  c = mix(c, sky, smoothstep(0.0, 0.7, r.y));
+  // a soft bright window toward the key light
+  c += vec3(0.5, 0.48, 0.45) * smoothstep(0.75, 0.97, dot(r, uLightDir));
+  return c;
 }
 
 void main() {
-  vec3 n = normalize(vNView);
-  vec3 v = normalize(-vPosView);
+  vec3 p = vPosModel;
   float ao = clamp(vUv.x, 0.0, 1.0);
+  vec3 v = normalize(-vPosView);
   if (!gl_FrontFacing) {
-    outColor = vec4(LE_DEEP, 1.0);
+    // The inside of the hood (seen at the neck opening).
+    outColor = vec4(LE_INSIDE, 1.0);
     return;
   }
-  float dl = dot(n, uLightDir);
-  float diff = max((dl + WRAP) / (1.0 + WRAP), 0.0);
-  vec3 h = normalize(uLightDir + v);
-  float ndh = max(dot(n, h), 0.0);
-  vec3 col;
-  float ink = 0.17;
+  vec3 nM = normalize(vNModel);
+  float cmPerPx = length(fwidth(p));
 
   if (uPart == 2) {
-    // Opaque glass: dark, a faint gradient brightening away from the light, two glints.
-    vec3 axM = vPosModel.x > 0.0 ? AXIS_L : AXIS_R;
-    vec3 ax = normalize(uFaceNormal * (uFitNormal * axM));
-    float r = clamp(vUv.y, 0.0, 1.0);
-    vec3 radial = n - ax * dot(n, ax);
-    vec2 dir = length(radial.xy) > 1e-4 ? normalize(radial.xy) : vec2(0.0);
-    vec2 toL = normalize(uLightDir.xy);
-    float side = dot(dir, toL); // 1 on the light side of the dome
-    col = mix(GL_DARK, GL_REFL, smoothstep(0.1, 0.9, r) * smoothstep(0.2, -0.8, side));
-    // Curved highlight: an arc band on the light side.
-    float aaR = max(fwidth(r), 1e-3);
-    float band = smoothstep(0.5 - aaR, 0.5 + aaR, r) * (1.0 - smoothstep(0.74 - aaR, 0.74 + aaR, r));
-    float aaS = max(fwidth(side), 1e-3);
-    float arc = band * smoothstep(0.55 - aaS, 0.55 + aaS, side);
-    // Small round glint further in, and a sharp specular spot.
-    vec2 gp = dir * r;
-    float glint = 1.0 - smoothstep(0.13 - aaR, 0.13 + aaR, length(gp - toL * 0.3));
-    float spot = smoothstep(0.975, 0.985, ndh);
-    col = mix(col, WHITE, max(max(arc, glint), spot));
-    col = mix(col, INK, rimInk(n, v, 0.12));
-    outColor = vec4(col, 1.0);
+    vec3 n = normalize(vNView);
+    float ndv = max(dot(n, v), 0.0);
+    float fr = 0.05 + 0.95 * pow(1.0 - ndv, 5.0);
+    vec3 r = reflect(-v, n);
+    float edge = smoothstep(0.75, 1.0, clamp(vUv.y, 0.0, 1.0)); // shadowed by the rim lip
+    vec3 col = GL_BASE + envGrad(r) * mix(0.26, 0.9, fr) * mix(1.0, 0.35, edge);
+    vec3 h = normalize(uLightDir + v);
+    float ndh = max(dot(n, h), 0.0);
+    col += KEY_TINT * (1.6 * pow(ndh, 900.0) + 0.12 * pow(ndh, 80.0)) * (1.0 - edge);
+    outColor = vec4(min(col, vec3(1.0)), 1.0);
     return;
   }
+
   if (uPart == 1) {
-    float t = diff * mix(0.6, 1.0, ao) + 0.08 * clamp(vUv.y, 0.0, 1.0);
-    col = celBands(t, BR_HI, BR_MID, BR_LO, BR_LO, vec2(0.32, 0.62));
-    float g = pow(ndh, 60.0);
-    col = mix(col, BR_GLINT, smoothstep(0.42, 0.52, g));
-    col = mix(col, INK, rimInk(n, v, 0.22));
-    outColor = vec4(col, 1.0);
+    // Blackened bronze: a faint patina mottling as relief and tint.
+    float fade = 1.0 - smoothstep(0.05, 0.14, cmPerPx);
+    float mot = fbm(p * 2.2);
+    const float E = 0.03;
+    vec3 g = fade * 0.004 * vec3(
+      vnoise((p + vec3(E, 0, 0)) * 9.0) - vnoise((p - vec3(E, 0, 0)) * 9.0),
+      vnoise((p + vec3(0, E, 0)) * 9.0) - vnoise((p - vec3(0, E, 0)) * 9.0),
+      vnoise((p + vec3(0, 0, E)) * 9.0) - vnoise((p - vec3(0, 0, E)) * 9.0)) / (2.0 * E);
+    vec3 n = normalize(uNormalMat * perturb(nM, g));
+    float rivet = clamp(vUv.y, 0.0, 1.0);
+    float worn = max(rivet, smoothstep(0.82, 0.98, ao) * 0.6) * (0.6 + 0.4 * mot);
+    vec3 base = mix(MT_BASE * (0.85 + 0.3 * mot), MT_WORN, worn * 0.55);
+    float dl = dot(n, uLightDir);
+    float diff = max((dl + WRAP) / (1.0 + WRAP), 0.0);
+    float amb = mix(0.30, 0.42, 0.5 + 0.5 * n.y);
+    vec3 col = base * (AMB_TINT * amb + KEY_TINT * KEY * diff * diff) * mix(0.4, 1.0, ao);
+    vec3 r = reflect(-v, n);
+    float ndv = max(dot(n, v), 0.0);
+    col += envGrad(r) * MT_SPEC * (0.10 + 0.25 * pow(1.0 - ndv, 3.0)) * ao;
+    vec3 h = normalize(uLightDir + v);
+    float ndh = max(dot(n, h), 0.0);
+    col += MT_SPEC * (0.55 * pow(ndh, 70.0) + 0.10 * pow(ndh, 12.0)) * mix(0.5, 1.0, worn) * ao;
+    outColor = vec4(min(col, vec3(1.0)), 1.0);
     return;
   }
-  // Leather.
-  float grain = vnoise(vPosModel * 2.6) * 0.65 + vnoise(vPosModel * 7.5) * 0.35;
-  float seam = smoothstep(0.35, 0.8, clamp(vUv.y, 0.0, 1.0));
-  float t = diff * mix(0.5, 1.0, ao) + 0.09 * (grain - 0.5);
-  col = celBands(t, LE_HI, LE_MID, LE_LO, LE_LO * 0.82, vec2(0.34, 0.64));
-  if (ao < 0.32) col = LE_DEEP;
-  // Seams: lighter on their lit side.
-  col = mix(col, LE_SHEEN, seam * smoothstep(0.35, 0.5, t));
-  // A soft worn sheen from the key light, cel-edged.
-  float sh = pow(ndh, 18.0) * ao;
-  col = mix(col, LE_SHEEN, 0.7 * smoothstep(0.42, 0.55, sh + 0.12 * (grain - 0.5)));
-  col = mix(col, INK, rimInk(n, v, ink));
-  outColor = vec4(col, 1.0);
+
+  // ---------------------------------------------------------------- leather
+  vec2 fine = vec2(1.0 - smoothstep(0.06, 0.15, cmPerPx), 1.0 - smoothstep(0.025, 0.07, cmPerPx));
+  const float E = 0.02;
+  vec3 g = vec3(
+    leatherRelief(p + vec3(E, 0, 0), fine) - leatherRelief(p - vec3(E, 0, 0), fine),
+    leatherRelief(p + vec3(0, E, 0), fine) - leatherRelief(p - vec3(0, E, 0), fine),
+    leatherRelief(p + vec3(0, 0, E), fine) - leatherRelief(p - vec3(0, 0, E), fine)) / (2.0 * E);
+
+  // Seams: across (a), along (s), seam id (0 lapped edge, 1.. butted welts).
+  float a = vSeam.x, s = vSeam.y, id = vSeam.z * uSeamIds;
+  vec3 dpx = dFdx(p), dpy = dFdy(p);
+  vec3 r1 = cross(dpy, nM), r2 = cross(nM, dpx);
+  float det = dot(dpx, r1);
+  vec3 gradA = abs(det) > 1e-12 ? (dFdx(a) * r1 + dFdy(a) * r2) / det : vec3(0.0);
+  // a seam's coordinates are only valid near it, and not on the triangles
+  // whose vertices belong to different seams (the id varies across them)
+  float valid = (1.0 - smoothstep(1.4, 2.0, abs(a))) * step(fwidth(vSeam.z), 1e-4);
+  float butt = step(0.5, id);
+  // welt: two folded panel edges either side of a centre crease
+  float wA = exp(-(a * a) / 0.09), wC = exp(-(a * a) / 0.0036);
+  float welt = 0.06 * wA - 0.03 * wC;
+  float dWelt = (-0.06 * wA * 2.0 * a / 0.09 + 0.03 * wC * 2.0 * a / 0.0036);
+  g += valid * butt * dWelt * gradA;
+
+  // Stitch rows: two beside a welt (|a| = 0.42), one inside the lapped edge (a = -0.36).
+  float row = mix(a + 0.36, abs(a) - 0.42, butt);
+  const float PERIOD = 0.40, DASH = 0.12, THICK = 0.034;
+  float u = s / PERIOD + row * 0.9; // saddle stitches lean slightly
+  float fu = (fract(u) - 0.5) * PERIOD;
+  float dd = length(vec2(max(abs(fu) - DASH, 0.0), row)) - THICK;
+  float aa = max(cmPerPx * 0.75, 0.004);
+  float stitchFade = 1.0 - smoothstep(0.07, 0.14, cmPerPx);
+  float thread = valid * smoothstep(aa, -aa, dd);
+  // where the dashes would alias, a faint even line instead
+  float threadLine = valid * (1.0 - smoothstep(THICK, THICK + aa * 2.0, abs(row))) * 0.45;
+  thread = mix(threadLine, thread, stitchFade);
+  // the thread is round: tilt the normal across it; the awl holes between dashes
+  float tProf = clamp(row / THICK, -1.0, 1.0);
+  float dRowDa = mix(1.0, a < 0.0 ? -1.0 : 1.0, butt);
+  g += thread * stitchFade * -0.6 * tProf * dRowDa * gradA;
+  float awl = valid * stitchFade * smoothstep(aa, -aa, length(vec2(abs(fu) - PERIOD * 0.5, row)) - 0.028);
+
+  // Punched holes: dark, with a slightly raised compressed lip.
+  float hole = 0.0;
+  for (int i = 0; i < 12; i++) {
+    if (i >= uHoleCount) break;
+    vec3 q = p - uHoles[i];
+    float d = length(q);
+    hole = max(hole, smoothstep(uHoleR + aa, uHoleR - aa, d));
+    float lip = exp(-pow((d - uHoleR - 0.06) / 0.06, 2.0));
+    g += 0.02 * lip * (-2.0 * (d - uHoleR - 0.06) / 0.0036) * q / max(d, 1e-4);
+  }
+
+  vec3 n = normalize(uNormalMat * perturb(nM, g));
+
+  // Albedo: charcoal with a slow warm / cool drift and a little grain value.
+  float drift = fbm(p * 0.22 + 3.0);
+  vec3 albedo = mix(LE_COOL, LE_WARM, smoothstep(0.25, 0.75, drift));
+  albedo *= 0.9 + 0.2 * mix(0.5, vnoise(p * 6.5), fine.x);
+  float scuff = smoothstep(0.55, 0.85, fbm(p * 0.9 + 11.0));
+  float worn = max(clamp(vUv.y, 0.0, 1.0), valid * butt * smoothstep(0.02, 0.05, welt)) * (0.55 + 0.45 * scuff);
+  albedo = mix(albedo, LE_WORN, worn * 0.55);
+  albedo = mix(albedo, LE_COOL * 0.6, 1.0 - smoothstep(0.3, 0.8, ao));
+
+  float dl = dot(n, uLightDir);
+  float diff = max((dl + WRAP) / (1.0 + WRAP), 0.0);
+  diff *= diff;
+  float amb = mix(0.34, 0.48, 0.5 + 0.5 * n.y);
+  float occ = mix(0.4, 1.0, ao);
+  vec3 col = albedo * (AMB_TINT * amb * occ + KEY_TINT * KEY * diff * occ);
+  // Semi-gloss: a broad lobe, a softer sheen, a Fresnel rim; dulled in pores and on worn spots.
+  vec3 h = normalize(uLightDir + v);
+  float ndh = max(dot(n, h), 0.0);
+  float ndv = max(dot(n, v), 0.0);
+  float gloss = (1.0 - 0.35 * worn) * (0.85 + 0.15 * scuff);
+  col += KEY_TINT * gloss * (0.16 * pow(ndh, 34.0) + 0.06 * pow(ndh, 8.0)) * ao;
+  col += envGrad(reflect(-v, n)) * gloss * (0.025 + 0.20 * pow(1.0 - ndv, 4.0)) * ao;
+
+  // Thread on top: light grey, lit, a little shine along each dash.
+  vec3 tc = THREAD * (AMB_TINT * amb + KEY_TINT * KEY * diff) * occ * (0.8 + 0.2 * (1.0 - tProf * tProf));
+  col = mix(col, tc, thread);
+  col = mix(col, HOLE, max(awl * 0.7 * (1.0 - thread), hole));
+  outColor = vec4(min(col, vec3(1.0)), 1.0);
 }

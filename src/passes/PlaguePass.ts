@@ -1,29 +1,28 @@
 import type { GlContext } from '../gl/GlContext.ts';
-import { withIncludes } from '../gl/glslInclude.ts';
 import { MsaaMeshLayer } from '../gl/MsaaMeshLayer.ts';
 import { Program } from '../gl/Program.ts';
 import type { Target } from '../gl/Targets.ts';
-import halftoneSrc from '../shaders/halftone.glsl?raw';
 import plagueFrag from '../shaders/plague.frag.glsl?raw';
-// The generic mask vertex shader (model -> fit -> face -> projection) is shared with the pumpkin.
-import maskVert from '../shaders/pumpkin.vert.glsl?raw';
-import { halftoneCellPx } from './comicMath.ts';
+import plagueVert from '../shaders/plague.vert.glsl?raw';
 import { FACE_FAR, FACE_FOVY_RAD, FACE_NEAR, normalMat3, perspectiveMat4 } from './faceProjection.ts';
-import { loadMaskAsset, PLAGUE_ASSET_URL, type MaskAsset, type MaskPart } from './maskAsset.ts';
+import { loadMaskAsset, parsePlagueSeams, PLAGUE_ASSET_URL, type MaskAsset, type MaskPart } from './maskAsset.ts';
 import { maskFitMatrix } from './maskFit.ts';
 import type { FrameState, RenderPass } from './Pass.ts';
 import { PLAGUE_FIT } from './plagueMath.ts';
 import { LIGHT_DIR } from './SkullPass.ts';
 
-const PART_ID: Partial<Record<MaskPart['name'], number>> = { leather: 0, brass: 1, glass: 2 };
+const PART_ID: Partial<Record<MaskPart['name'], number>> = { leather: 0, metal: 1, glass: 2 };
+/** Matches uHoles[12] in plague.frag.glsl. */
+const MAX_HOLES = 12;
 
 /**
  * The procedural plague doctor mask (public/models/plague.*,
  * scripts/build-procedural-plague.mjs), fitted onto MediaPipe's canonical
  * face (plagueMath.ts PLAGUE_FIT: the lenses over the eyes): model = face
  * matrix * fit, view = identity, the face projection with the output aspect
- * (near 1 cm, so the ~20 cm beak never clips). Comic shading
- * (plague.frag.glsl), one draw per part (leather, brass, glass) into a 4x
+ * (near 1 cm, so the ~20 cm beak never clips). Realistic leather shading
+ * (plague.vert/frag.glsl, with the per-vertex seam block and the punched
+ * hole centres), one draw per part (leather, metal, glass) into a 4x
  * MSAA layer with depth (MsaaMeshLayer). The hood covers the head, ears and
  * jaw; the opaque lenses hide the eyes. The hair / ear / neck hiding is
  * ComicFigurePass's shared head zone. No moving jaw. Draws nothing until the
@@ -43,6 +42,12 @@ export class PlaguePass implements RenderPass {
   private readonly fitNormal = new Float32Array(9);
   private readonly faceNormal = new Float32Array(9);
   private readonly proj = new Float32Array(16);
+  private readonly normalMat = new Float32Array(9);
+  private readonly holes = new Float32Array(MAX_HOLES * 3);
+  private holeCount = 0;
+  private holeR = 0;
+  private seamRange: [number, number, number, number] = [0, 1, 0, 1];
+  private seamIds = 1;
   private readonly pickTarget: (frame: FrameState) => Target | null;
 
   constructor(pickTarget: (frame: FrameState) => Target | null = () => null) {
@@ -52,7 +57,7 @@ export class PlaguePass implements RenderPass {
   init(ctx: GlContext): void {
     this.ctx = ctx;
     const gl = ctx.gl;
-    this.program = new Program(gl, maskVert, withIncludes(plagueFrag, halftoneSrc), 'plague');
+    this.program = new Program(gl, plagueVert, plagueFrag, 'plague');
     this.layer = new MsaaMeshLayer(gl, 'plague');
     loadMaskAsset(PLAGUE_ASSET_URL)
       .then((asset) => {
@@ -78,6 +83,15 @@ export class PlaguePass implements RenderPass {
     attrib(0, asset.positions, 3, gl.FLOAT, false);
     attrib(1, asset.normals, 3, gl.FLOAT, false);
     attrib(2, asset.uvs, 2, gl.UNSIGNED_SHORT, true);
+    const seams = parsePlagueSeams(asset.header, asset.bin);
+    attrib(3, seams.data, 3, gl.UNSIGNED_SHORT, true);
+    this.seamRange = seams.range;
+    this.seamIds = seams.ids;
+    const holes = asset.header.holes ?? [];
+    if (holes.length > MAX_HOLES) throw new Error('plague: too many holes');
+    holes.forEach((h, i) => this.holes.set(h, i * 3));
+    this.holeCount = holes.length;
+    this.holeR = asset.header.holeRadius ?? 0;
     const ib = gl.createBuffer();
     if (!ib) throw new Error('plague: failed to create index buffer');
     this.buffers.push(ib);
@@ -117,7 +131,13 @@ export class PlaguePass implements RenderPass {
     gl.uniformMatrix3fv(p.loc('uFaceNormal'), false, this.faceNormal);
     gl.uniformMatrix4fv(p.loc('uProj'), false, this.proj);
     p.setFloat('uLightDir', LIGHT_DIR);
-    p.setFloat('uCell', halftoneCellPx(h));
+    p.setFloat('uSeamRange', this.seamRange);
+    p.setFloat('uSeamIds', this.seamIds);
+    mul3(this.faceNormal, this.fitNormal, this.normalMat);
+    gl.uniformMatrix3fv(p.loc('uNormalMat'), false, this.normalMat);
+    gl.uniform3fv(p.loc('uHoles'), this.holes);
+    p.setInt('uHoleCount', this.holeCount);
+    p.setFloat('uHoleR', this.holeR);
     gl.bindVertexArray(this.vao);
     for (const part of this.parts) {
       p.setInt('uPart', PART_ID[part.name] ?? 0);
@@ -140,4 +160,10 @@ export class PlaguePass implements RenderPass {
     this.program.dispose();
     this.layer.dispose();
   }
+}
+
+/** out = a * b for column-major 3x3 matrices. */
+function mul3(a: Float32Array, b: Float32Array, out: Float32Array): void {
+  for (let c = 0; c < 3; c++)
+    for (let r = 0; r < 3; r++) out[c * 3 + r] = a[r] * b[c * 3] + a[3 + r] * b[c * 3 + 1] + a[6 + r] * b[c * 3 + 2];
 }

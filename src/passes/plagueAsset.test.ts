@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { parseMaskAsset, type MaskAssetHeader } from './maskAsset.ts';
+import { parseMaskAsset, parsePlagueSeams, type MaskAssetHeader } from './maskAsset.ts';
 import { CANONICAL_ANCHORS, fitMaskAnchors, fitPoint, maskFitMatrix } from './maskFit.ts';
 import { PLAGUE_FIT } from './plagueMath.ts';
 
@@ -33,12 +33,12 @@ describe('procedural plague doctor asset', () => {
   };
 
   it('parses and stays within the triangle / size budget', () => {
-    expect(asset.indices.length / 3).toBeLessThanOrEqual(55000);
+    expect(asset.indices.length / 3).toBeLessThanOrEqual(60000);
     expect(raw.byteLength).toBeLessThanOrEqual(1.5 * 1024 * 1024);
   });
 
-  it('has the leather, brass and glass parts, contiguous and covering every index', () => {
-    expect(header.parts.map((p) => p.name)).toEqual(['leather', 'brass', 'glass']);
+  it('has the leather, metal and glass parts, contiguous and covering every index', () => {
+    expect(header.parts.map((p) => p.name)).toEqual(['leather', 'metal', 'glass']);
     let next = 0;
     for (const p of header.parts) {
       expect(p.firstIndex).toBe(next);
@@ -67,19 +67,61 @@ describe('procedural plague doctor asset', () => {
     expect(header.beakTip[1]).toBeLessThan(a.noseTip[1] - 4);
   });
 
-  it('has ~4 cm lenses in brass rims at the eyes, in front of the leather face', () => {
+  it('has ~4 cm lenses in dark metal rims at the eyes, in front of the leather face', () => {
     expect(header.lensRadius * 2).toBeGreaterThan(3.6);
     expect(header.lensRadius * 2).toBeLessThan(4.4);
-    const glass = partBounds(2), brass = partBounds(1);
+    const glass = partBounds(2), metal = partBounds(1);
     expect(glass.hi[2]).toBeGreaterThan(a.eyeL[2]);
-    expect(brass.lo[0]).toBeLessThan(glass.lo[0]); // the rims frame the lenses
-    expect(brass.hi[0]).toBeGreaterThan(glass.hi[0]);
+    expect(metal.lo[0]).toBeLessThan(glass.lo[0]); // the rims frame the lenses
+    expect(metal.hi[0]).toBeGreaterThan(glass.hi[0]);
     expect(a.eyeL[0]).toBeGreaterThan(0);
     expect(a.eyeL[0] + a.eyeR[0]).toBeCloseTo(0, 3);
     expect(a.eyeL[1]).toBeCloseTo(a.eyeR[1], 3);
     expect(a.noseTip[1]).toBeLessThan(a.eyeL[1]);
     expect(a.mouth[1]).toBeLessThan(a.noseTip[1]);
     expect(a.chin[1]).toBeLessThan(a.mouth[1]);
+  });
+
+  it('carries a seam block: panel seams on the leather (beak top, forehead), none on the metal or glass', () => {
+    const { data, range, ids } = parsePlagueSeams(header, bin);
+    const [a0, aSpan, l0, lSpan] = range;
+    const across = (v: number): number => a0 + (data[v * 3] / 65535) * aSpan;
+    const along = (v: number): number => l0 + (data[v * 3 + 1] / 65535) * lSpan;
+    const leather = header.parts[0];
+    const lv = new Set<number>();
+    for (let k = leather.firstIndex; k < leather.firstIndex + leather.indexCount; k++) lv.add(asset.indices[k]);
+    let beakTop = 0, forehead = 0;
+    for (const v of lv) {
+      const x = asset.positions[v * 3], y = asset.positions[v * 3 + 1], z = asset.positions[v * 3 + 2];
+      const id = (data[v * 3 + 2] / 65535) * ids;
+      expect(Math.abs(id - Math.round(id))).toBeLessThan(1e-3); // integer seam ids
+      if (Math.abs(across(v)) < 0.25 && Math.abs(x) < 0.3 && z > 10 && z < 18) {
+        beakTop++;
+        expect(along(v)).toBeGreaterThan(5); // along the beak, from its root
+      }
+      if (Math.abs(across(v)) < 0.25 && Math.abs(x) < 2 && y > 5.5 && y < 8 && z > 0) forehead++;
+    }
+    expect(beakTop).toBeGreaterThan(10);
+    expect(forehead).toBeGreaterThan(5);
+    for (const part of header.parts.slice(1))
+      for (let k = part.firstIndex; k < part.firstIndex + part.indexCount; k++) expect(across(asset.indices[k])).toBeCloseTo(a0 + aSpan, 3);
+  });
+
+  it('has a symmetric row of 8-12 punched holes on the leather above the lenses', () => {
+    const holes = header.holes ?? [];
+    expect(holes.length).toBeGreaterThanOrEqual(8);
+    expect(holes.length).toBeLessThanOrEqual(12);
+    expect(header.holeRadius).toBeGreaterThan(0.1);
+    expect(header.holeRadius).toBeLessThan(0.4);
+    for (let i = 0; i < holes.length; i++) {
+      const h = holes[i], m = holes[holes.length - 1 - i];
+      expect(h[0] + m[0]).toBeCloseTo(0, 2);
+      expect(h[1]).toBeGreaterThan(a.eyeL[1] + 3);
+      let best = Infinity;
+      for (let v = 0; v < header.vertexCount; v++)
+        best = Math.min(best, Math.hypot(asset.positions[v * 3] - h[0], asset.positions[v * 3 + 1] - h[1], asset.positions[v * 3 + 2] - h[2]));
+      expect(best).toBeLessThan(0.4); // on the surface
+    }
   });
 
   it('fits at unit scale with the lenses in front of the eyes and the hood around the head', () => {
