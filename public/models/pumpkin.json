@@ -1,34 +1,34 @@
 {
  "version": 2,
  "units": "cm",
- "note": "Original procedural jack-o'-lantern (SDF + surface nets, scripts/build-procedural-pumpkin.mjs) in canonical face space, +Y up, +Z front. No texture: uv.x = ambient openness 0..1; uv.y = shell: rim glow 0..1 (1 at the edge of an opening), interior: 0 inner wall / 0.5..1 cut faces (outer skin .. inner wall), stem: 0. Anchors: the carved features on the outer skin (chin: the skin at the canonical chin height); jawHinge unused (no moving jaw).",
- "vertexCount": 28936,
- "indexCount": 168363,
+ "note": "Original procedural jack-o'-lantern (SDF + surface nets, scripts/build-procedural-pumpkin.mjs) in canonical face space, +Y up, +Z front. No texture: uv.x = ambient openness 0..1; uv.y = wall coordinate (shell and interior): skin 0..0.5 (half the rim glow, 0.5 at the edge of an opening), cut faces 0.5..1 (outer skin .. inner wall), inner wall 1; stem: 0. Anchors: the carved features on the outer skin (chin: the skin at the canonical chin height); jawHinge unused (no moving jaw).",
+ "vertexCount": 29146,
+ "indexCount": 169404,
  "indexType": "uint16",
  "uvType": "unorm16",
  "layout": {
   "positions": {
    "byteOffset": 0,
-   "byteLength": 347232
+   "byteLength": 349752
   },
   "normals": {
-   "byteOffset": 347232,
-   "byteLength": 347232
+   "byteOffset": 349752,
+   "byteLength": 349752
   },
   "uvs": {
-   "byteOffset": 694464,
-   "byteLength": 115744
+   "byteOffset": 699504,
+   "byteLength": 116584
   },
   "indices": {
-   "byteOffset": 810208,
-   "byteLength": 336726
+   "byteOffset": 816088,
+   "byteLength": 338808
   }
  },
  "parts": [
   {
    "name": "shell",
    "firstIndex": 0,
-   "indexCount": 80049,
+   "indexCount": 80394,
    "textured": false,
    "color": [
     0.851,
@@ -38,8 +38,8 @@
   },
   {
    "name": "interior",
-   "firstIndex": 80049,
-   "indexCount": 73110,
+   "firstIndex": 80394,
+   "indexCount": 73800,
    "textured": false,
    "color": [
     0.949,
@@ -49,8 +49,8 @@
   },
   {
    "name": "stem",
-   "firstIndex": 153159,
-   "indexCount": 15204,
+   "firstIndex": 154194,
+   "indexCount": 15210,
    "textured": false,
    "color": [
     0.29,
@@ -63,12 +63,12 @@
   "min": [
    -13.309,
    -10.637,
-   -14.716
+   -14.715
   ],
   "max": [
-   12.444,
+   12.438,
    14.42,
-   7.938
+   7.963
   ]
  },
  "wall": 2.5,
@@ -81,12 +81,12 @@
   "eyeL": [
    3.55,
    2.62,
-   6.212
+   6.181
   ],
   "eyeR": [
    -3.55,
    2.62,
-   6.212
+   6.181
   ],
   "noseTip": [
    0.09,
@@ -96,12 +96,12 @@
   "mouth": [
    0,
    -5.15,
-   7.199
+   7.198
   ],
   "chin": [
    0,
    -9.4,
-   3.33
+   3.328
   ],
   "jawHinge": [
    0,

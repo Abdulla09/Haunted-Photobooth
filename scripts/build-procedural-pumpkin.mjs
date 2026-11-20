@@ -23,10 +23,10 @@
 // Parts (one shared vertex buffer): shell (outer skin), interior (inner wall
 // and the cut faces of the carving), stem.
 // UV channel (no image texture): u = ambient openness 0..1 (SDF probes along
-// the normal; 0 = occluded crevice / groove), v = per part: shell: rim glow
-// 0..1 (1 at the edge of a carved opening, 0 from RIM cm away); interior: 0 on
-// the inner wall, 0.5..1 on the cut faces (0.5 at the outer skin, 1 at the
-// inner wall); stem: 0.
+// the normal; 0 = occluded crevice / groove), v = wall coordinate by the
+// vertex's own surface: skin 0..0.5 (0.5 x rim glow: 0.5 at the edge of a
+// carved opening, 0 from RIM cm away), cut faces 0.5..1 (0.5 at the outer
+// skin, 1 at the inner wall), inner wall 1; stem: 0.
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { clamp, cullHidden, ellipsoid, hyp2, march, mix, openness, packMaskAsset, roundCone, smax, smin, surfaceNets } from './lib/sdf-mesh.mjs';
@@ -60,7 +60,7 @@ function vnoise(x, y, z) {
 const C = [0, -1.2, -3.6];
 const R = [12.9, 10.6, 11.4];
 /** Rib count, groove depth (fraction of the horizontal radius), wall thickness (cm). */
-const RIBS = 11, GROOVE = 0.085, WALL = 2.5;
+const RIBS = 11, GROOVE = 0.095, WALL = 2.5;
 /** Dimples where the stem enters and at the blossom end: depth, radius (cm). */
 const DIMPLE_TOP = [2.0, 3.6], DIMPLE_BOT = [1.2, 3.0];
 /** Per-groove depth factors (uneven ribs). */
@@ -158,7 +158,7 @@ function carve(x, y, z, o = outer(x, y, z)) {
   const s = clamp((o / WALL + CHAMFER) / CHAMFER, 0, 1);
   return Math.max(face2(x, y) - BEVEL * s, C[2] + 1.5 - z);
 }
-const CARVE_K = 0.26; // rounds the knife edges a little (and keeps them clean at the grid size)
+const CARVE_K = 0.16; // rounds the knife edges a little (and keeps them clean at the grid size)
 /** Wall between the outer skin and the inner cavity, minus the carving. */
 function shell(x, y, z) {
   const o = outer(x, y, z);
@@ -231,6 +231,29 @@ function dropCaps(m, zp) {
   }
   return { ...m, tris: keep };
 }
+/**
+ * Re-orients triangles CCW against the SDF gradient at their centroid (the
+ * mesher orients by the averaged vertex normals, which can flip a triangle
+ * straddling a sharp knife edge; a flipped one would render as a dark back face).
+ */
+function orient(m, f) {
+  const P = m.pos, T = m.tris;
+  let flipped = 0;
+  for (let t = 0; t < T.length; t += 3) {
+    const a = T[t] * 3, b = T[t + 1] * 3, c = T[t + 2] * 3;
+    const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2];
+    const wx = P[c] - P[a], wy = P[c + 1] - P[a + 1], wz = P[c + 2] - P[a + 2];
+    const nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
+    const cx = (P[a] + P[b] + P[c]) / 3, cy = (P[a + 1] + P[b + 1] + P[c + 1]) / 3, cz = (P[a + 2] + P[b + 2] + P[c + 2]) / 3;
+    const e = 0.02;
+    const gx = f(cx + e, cy, cz) - f(cx - e, cy, cz), gy = f(cx, cy + e, cz) - f(cx, cy - e, cz), gz = f(cx, cy, cz + e) - f(cx, cy, cz - e);
+    if (nx * gx + ny * gy + nz * gz < 0) {
+      const s = T[t + 1]; T[t + 1] = T[t + 2]; T[t + 2] = s;
+      flipped++;
+    }
+  }
+  return flipped;
+}
 /** Concatenates meshes (positions, normals, triangles). */
 function merge(...ms) {
   const pos = [], nor = [], tris = [];
@@ -244,6 +267,7 @@ function merge(...ms) {
 const rawFine = dropCaps(surfaceNets((x, y, z) => Math.max(shell(x, y, z), ZC - z), [BMIN[0], BMIN[1], ZC - 1], BMAX, H_FINE), ZC);
 const rawCoarse = dropCaps(surfaceNets((x, y, z) => Math.max(shell(x, y, z), z - (ZC + OVERLAP)), BMIN, [BMAX[0], BMAX[1], ZC + OVERLAP + 1], H_COARSE), ZC + OVERLAP);
 const rawShell = merge(rawFine, rawCoarse);
+console.log('re-oriented', orient(rawShell, shell), 'shell triangles');
 const rawStem = cullHidden(surfaceNets(stem, [-3.4, 4.0, -11.6], [5.4, 15.6, -0.4], H_STEM), outer); // also drops any of the foot inside the hollow
 
 /** Which surface of the wall a point lies on: 'shell' (outer skin), 'cut' (carving) or 'inner'. */
@@ -286,15 +310,21 @@ for (let t = 0; t < rawShell.tris.length; t += 3) {
   (surfaceKind(cx, cy, cz) === 'shell' ? shellTris : innerTris).push(a, b, c);
 }
 /** Rim glow reach on the outer skin around the openings, cm. */
-const RIM = 3.0;
-const rimOf = (x, y, z) => (z < C[2] + 2 ? 0 : 1 - clamp((face2(x, y) - BEVEL) / RIM, 0, 1));
-const cutOf = (x, y, z) => {
-  if (surfaceKind(x, y, z) !== 'cut') return 0;
-  return 0.5 + 0.5 * clamp(-outer(x, y, z) / WALL, 0, 1);
-};
+const RIM = 2.2;
+/**
+ * Wall coordinate per vertex (by the vertex's own surface, so a triangle
+ * straddling the knife edge blends instead of making a sawtooth): skin
+ * 0..0.5 (0.5 * rim glow), cut faces 0.5..1 (depth through the wall), inner wall 1.
+ */
+function wallOf(x, y, z) {
+  const kind = surfaceKind(x, y, z);
+  if (kind === 'inner') return 1;
+  if (kind === 'cut') return 0.5 + 0.5 * clamp(-outer(x, y, z) / WALL, 0, 1);
+  return z < C[2] + 2 ? 0 : 0.5 * (1 - clamp((face2(x, y) - BEVEL) / RIM, 0, 1));
+}
 const srgb = (hex) => [0, 2, 4].map((i) => Math.round((parseInt(hex.slice(1 + i, 3 + i), 16) / 255) * 1000) / 1000);
-addPart('shell', rawShell, shellTris, rimOf, srgb('#D9531A'));
-addPart('interior', rawShell, innerTris, cutOf, srgb('#F2B860'));
+addPart('shell', rawShell, shellTris, wallOf, srgb('#D9531A'));
+addPart('interior', rawShell, innerTris, wallOf, srgb('#F2B860'));
 addPart('stem', rawStem, rawStem.tris, () => 0, srgb('#4A3F22'));
 if (vbase >= 65536) throw new Error(`too many vertices for uint16 indices: ${vbase}`);
 
@@ -326,7 +356,7 @@ const { bin, layout } = packMaskAsset(allPos, allNor, allUv, allIdx);
 const header = {
   version: 2,
   units: 'cm',
-  note: "Original procedural jack-o'-lantern (SDF + surface nets, scripts/build-procedural-pumpkin.mjs) in canonical face space, +Y up, +Z front. No texture: uv.x = ambient openness 0..1; uv.y = shell: rim glow 0..1 (1 at the edge of an opening), interior: 0 inner wall / 0.5..1 cut faces (outer skin .. inner wall), stem: 0. Anchors: the carved features on the outer skin (chin: the skin at the canonical chin height); jawHinge unused (no moving jaw).",
+  note: "Original procedural jack-o'-lantern (SDF + surface nets, scripts/build-procedural-pumpkin.mjs) in canonical face space, +Y up, +Z front. No texture: uv.x = ambient openness 0..1; uv.y = wall coordinate (shell and interior): skin 0..0.5 (half the rim glow, 0.5 at the edge of an opening), cut faces 0.5..1 (outer skin .. inner wall), inner wall 1; stem: 0. Anchors: the carved features on the outer skin (chin: the skin at the canonical chin height); jawHinge unused (no moving jaw).",
   vertexCount: n,
   indexCount: m,
   indexType: 'uint16',

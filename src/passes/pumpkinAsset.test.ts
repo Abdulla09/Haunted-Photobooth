@@ -48,16 +48,32 @@ describe('procedural pumpkin asset', () => {
     expect(next).toBe(header.indexCount);
   });
 
-  it('stores unit normals; the interior has both inner wall and cut faces', () => {
+  it('stores unit normals; the wall coordinate separates skin, cut faces and inner wall', () => {
     for (let v = 0; v < header.vertexCount; v++) {
       const n = Math.hypot(asset.normals[v * 3], asset.normals[v * 3 + 1], asset.normals[v * 3 + 2]);
       expect(Math.abs(n - 1)).toBeLessThan(1e-3);
     }
+    const wallAt = (i: number): number => asset.uvs[asset.indices[i] * 2 + 1] / 65535;
+    // interior: inner wall (1) and cut faces (0.5..1)
     const inner = header.parts[1];
     let cut = 0;
-    for (let i = inner.firstIndex; i < inner.firstIndex + inner.indexCount; i++) if (asset.uvs[asset.indices[i] * 2 + 1] > 30000) cut++;
+    for (let i = inner.firstIndex; i < inner.firstIndex + inner.indexCount; i++) {
+      const w = wallAt(i);
+      if (w > 0.45 && w < 0.99) cut++;
+    }
     expect(cut).toBeGreaterThan(0.03 * inner.indexCount);
-    expect(cut).toBeLessThan(0.5 * inner.indexCount);
+    expect(cut).toBeLessThan(0.6 * inner.indexCount);
+    // shell: skin values (<= 0.5, rim glow), most of it far from the openings
+    const shell = header.parts[0];
+    let skin = 0, glow = 0;
+    for (let i = shell.firstIndex; i < shell.firstIndex + shell.indexCount; i++) {
+      const w = wallAt(i);
+      if (w <= 0.5 + 1e-4) skin++;
+      if (w > 0.05) glow++;
+    }
+    expect(skin).toBeGreaterThan(0.97 * shell.indexCount);
+    expect(glow).toBeGreaterThan(0.02 * shell.indexCount);
+    expect(glow).toBeLessThan(0.6 * shell.indexCount);
   });
 
   it('has the stem above the body and the candle inside the hollow, low', () => {
