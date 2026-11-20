@@ -18,9 +18,12 @@
  *     comic_figure.frag.glsl); under the chin and in the neck, so is every
  *     pixel whose colour does not match the clothing sampled below the neck
  *     (clothTone.ts: dark neck skin in shadow, the inside of the collar).
- *     Shirts and collars stay comic-styled. The
- *     capsule fades out at its sides and its bottom, so nothing has a flat
- *     edge. Its top follows the head; its bottom hangs below the top along
+ *     Shirts and collars stay comic-styled. The neck region is the
+ *     capsule cut by a crew-neck-like neckline arc (high at the sides of the
+ *     neck, dipping at the front) with the corners rounded, and it fades
+ *     out over ~1 cm inside its boundary, so wherever the clothing test
+ *     fails the hidden neck ends in a soft rounded neckline, never a box.
+ *     Its top follows the head; its bottom hangs below the top along
  *     the camera's down axis (the real neck turns much less than the head).
  *
  * Zone space: the face projection without the aspect, x right, y up:
@@ -64,13 +67,18 @@ export const HEAD_ZONE = {
   /** Neck radius at the top and the bottom, cm (tapered: narrow under the jaw, flaring toward the collar). */
   neckRadiusTop: 6,
   neckRadiusBottom: 7.25,
-  /** Side fade width, cm (inside the radius). */
-  neckFeather: 0.6,
+  /** Soft falloff width, cm, inside the neck region's boundary (sides and neckline). */
+  neckFeather: 1,
   /**
-   * The capsule fades out from this fraction of its length to its bottom (late: the clothing
-   * test keeps the collar and the shirt, so the neck is hidden fully down to the collar).
+   * Neckline: the neck region's lower boundary, a crew-neck-like arc in axis fractions,
+   * t(u) = centre - (centre - side) u^2, u = lateral offset / bottom radius (clamped to 1):
+   * high at the sides of the neck, dipping at the front. Below it the shirt is kept whatever
+   * the clothing test says, so the region never ends in vertical capsule sides.
    */
-  neckFadeStart: 0.8,
+  neckLineSide: 0.6,
+  neckLineCentre: 0.97,
+  /** Rounding radius, cm, where the neck sides meet the neckline (no corners). */
+  neckCorner: 2.5,
   /** Dark neck shadow counts as skin above this fraction of the length (fully above shadowStart). */
   neckShadowStart: 0.35,
   neckShadowEnd: 0.6,
@@ -98,8 +106,10 @@ export interface NeckCapsule {
   /** Radius at the top and at the bottom, zone space. */
   ra: number;
   rb: number;
-  /** Side fade width, zone space. */
+  /** Soft falloff width, zone space. */
   feather: number;
+  /** One centimetre at the neck's depth, zone space. */
+  cm: number;
 }
 
 export interface HeadZone {
@@ -204,7 +214,7 @@ export function headZone(m: ArrayLike<number>, cfg: HeadZoneConfig = HEAD_ZONE, 
   const a = projectCam(top, f), b = projectCam(bottom, f);
   const k = (f * s) / -top[2];
   const neck = a && b && s > 1e-6
-    ? { a, b, ra: k * cfg.neckRadiusTop, rb: k * cfg.neckRadiusBottom, feather: k * cfg.neckFeather }
+    ? { a, b, ra: k * cfg.neckRadiusTop, rb: k * cfg.neckRadiusBottom, feather: k * cfg.neckFeather, cm: k }
     : null;
   return head || neck ? { head, neck } : null;
 }
@@ -241,17 +251,41 @@ export function chinParam(h: HeadEllipse, x: number, y: number): number {
   return l2 > 0 ? clamp01(((x - h.chinA[0]) * abx + (y - h.chinA[1]) * aby) / l2) : 0;
 }
 
-/** Neck capsule weight and axis parameter t (0 top .. 1 bottom); weight fades at the sides and the bottom. */
-export function neckWeight(n: NeckCapsule, x: number, y: number, cfg: HeadZoneConfig = HEAD_ZONE): { w: number; t: number } {
+/** Polynomial smooth minimum of a and b with rounding radius k (exact min when they differ by more than k). */
+export function smoothMin(a: number, b: number, k: number): number {
+  if (!(k > 0)) return Math.min(a, b);
+  const h = clamp01(0.5 + (0.5 * (b - a)) / k);
+  return b + (a - b) * h - k * h * (1 - h);
+}
+
+/**
+ * Signed distance (zone units, + inside) to the neck region's boundary: the
+ * tapered capsule's sides intersected with the region above the neckline arc,
+ * the corner between them rounded (smoothMin). t: axis parameter (0 top .. 1 bottom).
+ */
+export function neckDistance(n: NeckCapsule, x: number, y: number, cfg: HeadZoneConfig = HEAD_ZONE): { sd: number; t: number } {
   const abx = n.b[0] - n.a[0], aby = n.b[1] - n.a[1];
   const l2 = abx * abx + aby * aby;
-  if (!(l2 > 0)) return { w: 0, t: 0 };
+  if (!(l2 > 0)) return { sd: -Infinity, t: 0 };
+  const len = Math.sqrt(l2);
   const t = ((x - n.a[0]) * abx + (y - n.a[1]) * aby) / l2;
   const tc = clamp01(t);
   const r = n.ra + (n.rb - n.ra) * tc;
-  const sd = r - Math.hypot(x - (n.a[0] + abx * tc), y - (n.a[1] + aby * tc)); // + inside
-  const w = smoothstep(0, Math.max(n.feather, 1e-9), sd) * (1 - smoothstep(cfg.neckFadeStart, 1, t));
-  return { w, t };
+  const sdSide = r - Math.hypot(x - (n.a[0] + abx * tc), y - (n.a[1] + aby * tc));
+  // Neckline arc: axis distance above t(u), divided by the arc's slope factor (~ Euclidean distance).
+  const lat = Math.abs((x - n.a[0]) * aby - (y - n.a[1]) * abx) / len;
+  const u = Math.min(lat / n.rb, 1);
+  const dip = cfg.neckLineCentre - cfg.neckLineSide;
+  const tLine = cfg.neckLineCentre - dip * u * u;
+  const slope = u < 1 ? (2 * dip * u * len) / n.rb : 0;
+  const sdLine = ((tLine - t) * len) / Math.sqrt(1 + slope * slope);
+  return { sd: smoothMin(sdSide, sdLine, cfg.neckCorner * n.cm), t };
+}
+
+/** Neck region weight and axis parameter t (0 top .. 1 bottom); the weight fades over the feather inside the boundary. */
+export function neckWeight(n: NeckCapsule, x: number, y: number, cfg: HeadZoneConfig = HEAD_ZONE): { w: number; t: number } {
+  const { sd, t } = neckDistance(n, x, y, cfg);
+  return { w: smoothstep(0, Math.max(n.feather, 1e-9), sd), t };
 }
 
 export interface ZoneWeights {

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
 import { readFileSync } from 'node:fs';
 import { CLOTH_REFS, CLOTH_TONE, clothDistance, clothMatch, clothRefValid, clothSamplePoints, neckHideScore, type Rgb } from './clothTone.ts';
-import { headZone } from './headZone.ts';
+import { HEAD_ZONE, headZone } from './headZone.ts';
 import { skinScore } from './skinTone.ts';
 
 const rgb = (hex: string): Rgb => [0, 2, 4].map((i) => parseInt(hex.slice(i + 1, i + 3), 16) / 255) as unknown as Rgb;
@@ -45,6 +45,35 @@ describe('neckHideScore (neck region, no shadow rule)', () => {
 
   it('still hides skin (skin box) whatever the clothing', () => {
     expect(neckHideScore(rgb('#C68863'), refs('#C68863'), 0, 0)).toBeGreaterThan(HIDDEN);
+    expect(neckHideScore(rgb('#C68863'), WHITE, 0, 1)).toBeGreaterThan(HIDDEN);
+  });
+
+  it('keeps a white T-shirt in deep fold shade against its lit part only', () => {
+    const lit = refs('#F4F3EF');
+    for (const hex of ['#9A9995', '#7D7C79']) expect(hide(hex, lit)).toBeLessThan(KEPT);
+  });
+
+  it('keeps warm-lit white fabric although it falls in the skin box, and uses it as a reference', () => {
+    const warm = ['#F2E6D8', '#E0D2C2'];
+    for (const hex of warm) expect(skinScore(...rgb(hex))).toBeGreaterThan(HIDDEN);
+    expect(clothRefValid(rgb(warm[0]), 0.9)).toBe(true);
+    for (const hex of warm) expect(hide(hex, refs(warm[0]))).toBeLessThan(KEPT);
+    // Pale skin is not neutral: still hidden above that shirt.
+    expect(hide('#F0C8B4', refs(warm[0]))).toBeGreaterThan(HIDDEN);
+  });
+
+  it('keeps darker shirt pixels connected to the shirt below (coherence), but not the dark inside of the collar', () => {
+    const lit = refs('#F4F3EF');
+    const shade = rgb('#5E5D5A');
+    expect(neckHideScore(shade, lit, 0, 1, 0)).toBeGreaterThan(KEPT);
+    expect(neckHideScore(shade, lit, 0, 1, 1)).toBeLessThan(KEPT);
+    for (const hex of ['#241E1A', '#1A1714']) expect(neckHideScore(rgb(hex), WHITE, 0, 1, 1)).toBeGreaterThan(HIDDEN);
+    // Coherence never hides more.
+    fc.assert(
+      fc.property(fc.tuple(fc.double({ min: 0, max: 1, noNaN: true }), fc.double({ min: 0, max: 1, noNaN: true }), fc.double({ min: 0, max: 1, noNaN: true })), fc.double({ min: 0, max: 1, noNaN: true }), (c, below) => {
+        expect(neckHideScore(c, WHITE, 0, 1, below)).toBeLessThanOrEqual(neckHideScore(c, WHITE, 0, 1, 0) + 1e-12);
+      }),
+    );
   });
 });
 
@@ -121,5 +150,18 @@ describe('skin_cloth.glsl', () => {
     expect(vec2('CLOTH_MATCH')).toEqual([...CLOTH_TONE.match]);
     expect(num('CLOTH_MASK_MIN')).toBe(CLOTH_TONE.maskMin);
     expect(num('CLOTH_SKIN_MAX')).toBe(CLOTH_TONE.skinMax);
+    expect(vec2('CLOTH_LIGHT_REF')).toEqual([...CLOTH_TONE.lightRef]);
+    expect(vec2('CLOTH_LIGHT_DARKER')).toEqual([...CLOTH_TONE.lightDarker]);
+    expect(num('CLOTH_LIGHT_KNEE')).toBe(CLOTH_TONE.lightKnee);
+    expect(vec2('CLOTH_NEUTRAL')).toEqual([...CLOTH_TONE.neutral]);
+    expect(num('CLOTH_LOOSE')).toBe(CLOTH_TONE.looseScale);
+  });
+
+  it('comic_figure.frag.glsl uses the same neckline and coherence constants', () => {
+    const src = readFileSync(new URL('../shaders/comic_figure.frag.glsl', import.meta.url), 'utf8');
+    const nums = (name: string): number[] => (new RegExp(`${name}\\s*=\\s*(?:vec\\d\\()?([\\d.,\\s]+)\\)?;`).exec(src)?.[1] ?? '').split(',').map(Number);
+    expect(nums('NECK_LINE')).toEqual([HEAD_ZONE.neckLineSide, HEAD_ZONE.neckLineCentre]);
+    expect(nums('NECK_CORNER_CM')).toEqual([HEAD_ZONE.neckCorner]);
+    expect(nums('CLOTH_BELOW_CM')).toEqual([...CLOTH_TONE.belowCm]);
   });
 });

@@ -201,6 +201,7 @@ export class ComicFigurePass implements RenderPass {
       p.setFloat('uNeckB', neck.b);
       p.setFloat('uNeckR', [neck.ra, neck.rb]);
       p.setFloat('uNeckFeather', neck.feather);
+      p.setFloat('uNeckCm', neck.cm);
     }
     // Clothing references below the neck (none without a neck: everything under the chin then counts as not-clothing).
     const clothPts = neck ? clothSamplePoints(neck, ow / oh) : NO_CLOTH_POINTS;

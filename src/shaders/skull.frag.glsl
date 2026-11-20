@@ -96,14 +96,16 @@ void main() {
     vec2 uv = gl_FragCoord.xy / uViewport;
     vec2 vuv = vec2(1.0 - uv.x, 1.0 - uv.y);
     vec3 c = texture(uVideo, vuv).rgb;
-    vec3 keys[CLOTH_REFS];
+    vec4 keys[CLOTH_REFS];
     float kw[CLOTH_REFS];
     clothRefs(uVideo, uMask, uClothPt, keys, kw);
     float nRefs = 0.0;
     for (int i = 0; i < CLOTH_REFS; i++) nRefs += kw[i];
     // Without references (shirt out of frame) any non-skin person pixel counts as the shirt.
     float cloth = nRefs > 0.5 ? clothMatch(c, keys, kw) : 1.0;
-    float shirt = smoothstep(0.35, 0.65, texture(uMask, vuv).r) * cloth * (1.0 - smoothstep(0.25, 0.6, skinScore(c)));
+    // Neutral fabric matching the clothing is not skin (warm-lit white; clothTone.ts neckHideScore).
+    float skinC = skinScore(c) * (1.0 - neutralScore(c) * cloth);
+    float shirt = smoothstep(0.35, 0.65, texture(uMask, vuv).r) * cloth * (1.0 - smoothstep(0.25, 0.6, skinC));
     alpha = 1.0 - shirt * smoothstep(TUCK_T.x, TUCK_T.y, vSpineT);
     if (alpha <= 0.01) discard;
   }

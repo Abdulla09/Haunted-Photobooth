@@ -36,7 +36,8 @@ uniform vec3 uPaper;
 // E = (exx, exy, eyy); hard (everything hidden) above the chin line ChinA,
 // skin-aware below ChinB. A skin-aware band runs just outside the ellipse.
 // Neck: a skin-aware tapered capsule from A (top) to B (bottom), radius R.x
-// at A, R.y at B, fading over Feather at the sides and out toward B.
+// at A, R.y at B, cut below by a rounded crew-neck arc (NECK_LINE), fading
+// over Feather inside its boundary. Cm: one centimetre, zone units.
 uniform int uHeadOn;
 uniform vec2 uHeadCenter;
 uniform vec3 uHeadE;
@@ -47,6 +48,7 @@ uniform vec2 uNeckA;
 uniform vec2 uNeckB;
 uniform vec2 uNeckR;
 uniform float uNeckFeather;
+uniform float uNeckCm;
 // Clothing references (clothTone.ts clothSamplePoints): camera uv, x < 0 = unused.
 // Under the chin and in the neck, person pixels far from every reference
 // colour (dark neck skin in shadow, the inside of the collar) are hidden too.
@@ -70,12 +72,14 @@ const float OUTLINE_PX = 1.5;
 const vec2  HEAD_BAND = vec2(1.06, 1.18);  // skin-aware band outside the head ellipse, ellipse radii
 const float CROWN = 1.1;                  // hard zone radius toward the top (hair sticking up)
 const vec2  CROWN_UP = vec2(0.25, 0.65);   // upward direction cosine where the crown cap blends in
-const float NECK_FADE_START = 0.8;        // neck capsule fades out from here to its bottom (axis fraction)
+const vec2  NECK_LINE = vec2(0.6, 0.97);   // neckline arc: axis fraction at the sides, at the centre
+const float NECK_CORNER_CM = 2.5;         // rounding where the neck sides meet the neckline
 const vec2  NECK_SHADOW = vec2(0.35, 0.6); // dark pixels count as skin above this (axis fraction)
 // Pixel sizes below are at 720 output rows (scaled with the height).
 const float SKIN_INSET_PX = 3.0;          // second skin sample, inward from the silhouette
 const vec2  SLIVER_PX = vec2(6.0, 14.0);  // person strips thinner than this outside the hard zone vanish
 const vec2  INK_GAP_PX = vec2(2.0, 8.0);  // no ink this close outside the hard zone
+const vec3  CLOTH_BELOW_CM = vec3(0.4, 0.8, 1.3); // coherence samples down the neck axis (clothTone.ts belowCm)
 // skinScore / shadowScore / clothRefs / clothMatch: skin_cloth.glsl (inserted after the header).
 
 vec2 videoUv(vec2 uv) { return vec2(1.0 - uv.x, 1.0 - uv.y); }
@@ -170,11 +174,21 @@ void main() {
     dzPx = (rh - 1.0) / gr + s * 1e3;
   }
   if (uNeckOn != 0) {
+    // headZone.ts neckDistance: capsule sides cut by the neckline arc, corner rounded, feathered inside.
     vec2 ab = uNeckB - uNeckA;
-    float tn = dot(zp - uNeckA, ab) / max(dot(ab, ab), 1e-12);
+    float len = max(length(ab), 1e-9);
+    float tn = dot(zp - uNeckA, ab) / (len * len);
     float ta = clamp(tn, 0.0, 1.0);
-    float sdN = mix(uNeckR.x, uNeckR.y, ta) - length(zp - (uNeckA + ab * ta)); // + inside, zone units
-    float w = smoothstep(0.0, uNeckFeather, sdN) * (1.0 - smoothstep(NECK_FADE_START, 1.0, tn));
+    float sdSide = mix(uNeckR.x, uNeckR.y, ta) - length(zp - (uNeckA + ab * ta)); // + inside, zone units
+    vec2 rel = zp - uNeckA;
+    float u = min(abs(rel.x * ab.y - rel.y * ab.x) / len / uNeckR.y, 1.0);
+    float dip = NECK_LINE.y - NECK_LINE.x;
+    float slope = u < 1.0 ? 2.0 * dip * u * len / uNeckR.y : 0.0;
+    float sdLine = (NECK_LINE.y - dip * u * u - tn) * len * inversesqrt(1.0 + slope * slope);
+    float kc = NECK_CORNER_CM * uNeckCm;
+    float hc = clamp(0.5 + 0.5 * (sdLine - sdSide) / kc, 0.0, 1.0);
+    float sdN = mix(sdLine, sdSide, hc) - kc * hc * (1.0 - hc);
+    float w = smoothstep(0.0, uNeckFeather, sdN);
     soft = max(soft, w);
     shadowR = max(shadowR, w * (1.0 - smoothstep(NECK_SHADOW.x, NECK_SHADOW.y, tn)));
     clothR = max(clothR, w);
@@ -184,15 +198,33 @@ void main() {
     // Skin test on the pixel and a few px inward (the silhouette's edge pixels mix in the room).
     vec2 inward = gLen > 1e-4 ? grad / gLen : vec2(0.0);
     vec3 cIn = videoAt(uv + inward * SKIN_INSET_PX * pxScale * uTexel);
-    float skin = max(max(skinScore(c), skinScore(cIn)), shadowR * min(shadowScore(c), shadowScore(cIn)));
+    float skinC = skinScore(c), skinIn = skinScore(cIn);
+    float dark = shadowR * min(shadowScore(c), shadowScore(cIn));
+    float notCloth = 0.0;
     // Under the chin and in the neck: everything that is not the clothing (clothTone.ts neckHideScore).
     if (clothR > 0.0) {
-      vec3 keys[CLOTH_REFS];
+      vec4 keys[CLOTH_REFS];
       float kw[CLOTH_REFS];
       clothRefs(uVideo, uMask, uClothPt, keys, kw);
-      float match = max(clothMatch(c, keys, kw), clothMatch(cIn, keys, kw));
-      skin = max(skin, clothR * (1.0 - match));
+      float mC = clothMatch(c, keys, kw), mIn = clothMatch(cIn, keys, kw);
+      // Neutral fabric matching the clothing is not skin (warm-lit white falls in the skin box).
+      // (Not scaled by clothR: zone = soft * skin would then peak inside the feather as a ring.)
+      skinC *= 1.0 - neutralScore(c) * mC;
+      skinIn *= 1.0 - neutralScore(cIn) * mIn;
+      float match = max(mC, mIn);
+      // Spatial coherence: connected to the shirt just below (down the neck axis) -> loose match.
+      if (match < 0.99 && uNeckOn != 0) {
+        vec2 down = normalize(uNeckB - uNeckA) * uNeckCm / vec2(2.0 * aspect, 2.0); // uv per cm
+        float below = 1.0;
+        for (int i = 0; i < 3; i++) {
+          vec2 ub = uv + down * CLOTH_BELOW_CM[i];
+          below = min(below, clothMatch(videoAt(ub), keys, kw) * smoothstep(0.35, 0.65, maskRaw(ub)));
+        }
+        if (below > 0.0) match = max(match, below * clothMatchScaled(c, keys, kw, CLOTH_LOOSE));
+      }
+      notCloth = clothR * (1.0 - match);
     }
+    float skin = max(max(skinC, skinIn), max(dark, notCloth));
     zone = max(zone, soft * smoothstep(0.15, 0.45, skin));
   }
   cover *= 1.0 - zone;
@@ -203,7 +235,8 @@ void main() {
     outColor = vec4(0.0);
     return;
   }
-  float inkKeep = smoothstep(INK_GAP_PX.x, INK_GAP_PX.y, dzPx / pxScale);
+  // No ink on the soft edge of the skin-aware zone either (the feathered neckline).
+  float inkKeep = smoothstep(INK_GAP_PX.x, INK_GAP_PX.y, dzPx / pxScale) * (1.0 - smoothstep(0.05, 0.5, zone));
   col = mix(col, uInk, inkEdge * inkKeep);
   col = mix(col, uInk, clamp(OUTLINE_PX + 0.5 - sd, 0.0, 1.0) * inkKeep);
   outColor = vec4(col * cover, cover);

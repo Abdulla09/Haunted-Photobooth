@@ -89,11 +89,12 @@ describe('headZone', () => {
     const cm = (ZONE_F * HEAD_ZONE.neckRadiusTop) / -top[2];
     expect(n.ra).toBeCloseTo(cm, 9);
     const ax = (t: number): [number, number] => [n.a[0] + (n.b[0] - n.a[0]) * t, n.a[1] + (n.b[1] - n.a[1]) * t];
-    // Full on the axis down to the collar (0.8 of the length), fading toward the bottom, zero at and below it (no flat edge).
+    // Full on the axis down to the collar, fading toward the neckline's front dip, zero at and below it (no flat edge).
     expect(neckWeight(n, ...ax(0.3)).w).toBe(1);
-    const w = [0.85, 0.9, 0.95, 1].map((t) => neckWeight(n, ...ax(t)).w);
+    expect(neckWeight(n, ...ax(0.8)).w).toBe(1);
+    const w = [0.9, 0.93, 0.95, HEAD_ZONE.neckLineCentre].map((t) => neckWeight(n, ...ax(t)).w);
     for (let i = 1; i < w.length; i++) expect(w[i]).toBeLessThan(w[i - 1]);
-    expect(w[3]).toBe(0);
+    expect(w[3]).toBeCloseTo(0, 12);
     expect(neckWeight(n, ...ax(1.1)).w).toBe(0);
     // Sideways: full well inside, fading within the feather, zero outside the radius.
     const [x, y] = ax(0.3);
@@ -103,6 +104,59 @@ describe('headZone', () => {
     expect(edge).toBeGreaterThan(0);
     expect(edge).toBeLessThan(1);
     expect(neckWeight(n, x + r + 1e-6, y).w).toBe(0);
+  });
+
+  it('ends the neck in a rounded neckline, never a box: shoulder-side capsule edge kept below the arc', () => {
+    const m = faceMatrix(0, 0, [0, 0, -55]);
+    const n = headZone(m)!.neck!;
+    const len = Math.hypot(n.b[0] - n.a[0], n.b[1] - n.a[1]);
+    // Frontal: the axis is vertical, so points are (x offset, axis t).
+    const pt = (dx: number, t: number): [number, number] => [n.a[0] + dx, n.a[1] - len * t];
+    // Neck above the arc: hidden, centre and towards the sides.
+    expect(neckWeight(n, ...pt(0, 0.6)).w).toBe(1);
+    expect(neckWeight(n, ...pt(0.5 * n.rb, 0.6)).w).toBe(1);
+    // Just inside the capsule's side edge (where the old box had a vertical cut) below the arc: kept.
+    for (const s of [1, -1]) {
+      for (const t of [0.75, 0.85, 0.95]) {
+        const r = n.ra + (n.rb - n.ra) * t;
+        expect(neckWeight(n, ...pt(s * (r - 0.25 * n.feather), t)).w).toBe(0);
+      }
+    }
+    // The lower boundary is an arc: the deepest hidden point on each vertical line rises toward the sides.
+    const lowest = (dx: number): number => {
+      let tl = 0;
+      for (let t = 0; t <= 1.1; t += 0.002) if (neckWeight(n, ...pt(dx, t)).w > 0.5) tl = t;
+      return tl;
+    };
+    const cols = [0, 0.2, 0.4, 0.6, 0.8].map((f) => lowest(f * n.rb));
+    for (let i = 1; i < cols.length; i++) expect(cols[i]).toBeLessThan(cols[i - 1]);
+    // No straight vertical side: the half-width at the 0.5 level shrinks smoothly toward the bottom.
+    const halfWidth = (t: number): number => {
+      let hw = 0;
+      for (let dx = 0; dx <= n.rb * 1.2; dx += n.rb / 400) if (neckWeight(n, ...pt(dx, t)).w > 0.5) hw = dx;
+      return hw;
+    };
+    const widths = [0.55, 0.65, 0.75, 0.85].map(halfWidth);
+    for (let i = 1; i < widths.length; i++) expect(widths[i]).toBeLessThan(widths[i - 1]);
+  });
+
+  it('feathers the neck boundary monotonically, ~1 cm wide (scaled with the distance)', () => {
+    for (const z of [-40, -80]) {
+      const n = headZone(faceMatrix(0, 0, [0, 0, z]))!.neck!;
+      expect(n.feather).toBeCloseTo(HEAD_ZONE.neckFeather * n.cm, 12);
+      const len = Math.hypot(n.b[0] - n.a[0], n.b[1] - n.a[1]);
+      // Outward from the axis at mid-neck and down the axis from the collar: never increasing.
+      for (const [dx, dt] of [[n.rb / 200, 0], [0, 1 / 400]]) {
+        let prev = 1;
+        for (let i = 0; i < 400; i++) {
+          const t = 0.5 + dt * i;
+          const w = neckWeight(n, n.a[0] + dx * i, n.a[1] - len * t).w;
+          expect(w).toBeLessThanOrEqual(prev + 1e-12);
+          prev = w;
+        }
+        expect(prev).toBe(0);
+      }
+    }
   });
 
   it("keeps the neck's bottom in place under yaw, the top follows the head", () => {
