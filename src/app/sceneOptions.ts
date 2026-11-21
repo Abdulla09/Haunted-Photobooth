@@ -5,7 +5,7 @@
 export const BACKGROUND_IDS = ['sunburst', 'moonlit', 'graveyard', 'hellfire', 'cursedTv', 'bloodRed', 'plainRoom'] as const;
 export type BackgroundId = (typeof BACKGROUND_IDS)[number];
 
-export const MASK_IDS = ['skull', 'pumpkin', 'plague', 'mummy'] as const;
+export const MASK_IDS = ['skull', 'pumpkin', 'plague', 'mummy', 'stalker'] as const;
 export type MaskId = (typeof MASK_IDS)[number];
 
 export const DEFAULT_BACKGROUND: BackgroundId = 'plainRoom';

@@ -30,6 +30,10 @@ uniform int uHasSegmenter;
 uniform vec3 uInk;
 uniform vec3 uNavy;
 uniform vec3 uPaper;
+// Body style (stalkerMath.ts figureStyleFor): 1 = a flat silhouette in uSilFill with a thin uSilRim rim on its edge, no posterize / halftone / ink.
+uniform int uSilhouette;
+uniform vec3 uSilFill;
+uniform vec3 uSilRim;
 // Head zone (headZone.ts): person pixels inside it become background (hair,
 // ears, the back of the head, the neck). Zone space p = (uv * 2 - 1) * (aspect, 1).
 // Head: the projected head ellipsoid, inside when d^T E d < 1, d = p - centre,
@@ -68,6 +72,7 @@ const float HT_TONE = 0.72;               // paper share of the midtone screen
 const vec2  EDGE = vec2(0.16, 0.3);       // Sobel magnitude (normalized) -> ink
 const float EDGE_ALPHA = 0.9;
 const float OUTLINE_PX = 1.5;
+const vec2  SIL_RIM_PX = vec2(0.6, 2.6);   // silhouette rim: full up to .x, gone at .y px inside the edge
 // Head zone (keep in sync with HEAD_ZONE in headZone.ts).
 const vec2  HEAD_BAND = vec2(1.06, 1.18);  // skin-aware band outside the head ellipse, ellipse radii
 const float CROWN = 1.1;                  // hard zone radius toward the top (hair sticking up)
@@ -188,7 +193,8 @@ void main() {
     float kc = NECK_CORNER_CM * uNeckCm;
     float hc = clamp(0.5 + 0.5 * (sdLine - sdSide) / kc, 0.0, 1.0);
     float sdN = mix(sdLine, sdSide, hc) - kc * hc * (1.0 - hc);
-    float w = smoothstep(0.0, uNeckFeather, sdN);
+    // The silhouette body keeps the neck (it is black like the mask's neck, so no seam can open there).
+    float w = uSilhouette != 0 ? 0.0 : smoothstep(0.0, uNeckFeather, sdN);
     soft = max(soft, w);
     shadowR = max(shadowR, w * (1.0 - smoothstep(NECK_SHADOW.x, NECK_SHADOW.y, tn)));
     clothR = max(clothR, w);
@@ -233,6 +239,11 @@ void main() {
   cover *= smoothstep(SLIVER_PX.x, SLIVER_PX.y, (dzPx + max(sd, 0.0)) / pxScale);
   if (cover <= 0.0) {
     outColor = vec4(0.0);
+    return;
+  }
+  if (uSilhouette != 0) {
+    float rim = 1.0 - smoothstep(SIL_RIM_PX.x * pxScale, SIL_RIM_PX.y * pxScale, sd);
+    outColor = vec4(mix(uSilFill, uSilRim, rim) * cover, cover);
     return;
   }
   // No ink on the soft edge of the skin-aware zone either (the feathered neckline).

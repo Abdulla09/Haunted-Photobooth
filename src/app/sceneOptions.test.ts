@@ -15,10 +15,11 @@ describe('scene options', () => {
   });
 
   it('M cycles the masks, skull first', () => {
-    expect(MASK_IDS).toEqual(['skull', 'pumpkin', 'plague', 'mummy']);
+    expect(MASK_IDS).toEqual(['skull', 'pumpkin', 'plague', 'mummy', 'stalker']);
     expect(cycleId(MASK_IDS, 'skull')).toBe('pumpkin');
-    expect(cycleId(MASK_IDS, 'mummy')).toBe('skull');
-    expect(cycleId(MASK_IDS, 'skull', -1)).toBe('mummy');
+    expect(cycleId(MASK_IDS, 'mummy')).toBe('stalker');
+    expect(cycleId(MASK_IDS, 'stalker')).toBe('skull');
+    expect(cycleId(MASK_IDS, 'skull', -1)).toBe('stalker');
   });
 
   it('cycling forward n times returns to the start; back undoes forward', () => {

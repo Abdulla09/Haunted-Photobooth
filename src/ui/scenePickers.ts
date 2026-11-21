@@ -20,6 +20,7 @@ export const MASK_LABELS: Record<MaskId, string> = {
   pumpkin: 'Pumpkin head',
   plague: 'Plague doctor',
   mummy: 'Mummy',
+  stalker: 'Stalker',
 };
 
 export const BACKGROUND_OPTIONS: readonly PickerOption<BackgroundId>[] = BACKGROUND_IDS.map((id) => ({
