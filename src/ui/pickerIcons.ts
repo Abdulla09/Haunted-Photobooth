@@ -35,9 +35,11 @@ export const MASK_BUTTON_ICON = svg(
 
 export const BACKGROUND_ICONS: Record<BackgroundId, string> = {
   sunburst: svg(sunRays()),
+  // Dead forest: a small hazy moon behind a bare, twisted tree.
   moonlit: svg(
-    '<path class="pk-f" d="M27 20 A14 14 0 1 0 41.1 38.9 A12 12 0 0 1 27 20 Z"/>' +
-      '<path class="pk-f" d="M38 18 Q42 14 46 17 Q50 14 54 18 Q51 18 50 21 Q48 19 46 21 Q44 19 42 21 Q41 18 38 18 Z"/>',
+    '<circle cx="42" cy="19" r="9" fill="#8C96A0" opacity="0.18"/><circle cx="42" cy="19" r="5" fill="#C8CDD2"/>' +
+      '<path class="pk-s" d="M27 52 C28 44 26 38 29 31 C31 26 29 21 31 14"/>' +
+      '<path class="pk-s pk-thin" d="M28.5 36 C24 33 21 29 17 28 M21 30 L18 24 M29.5 28 C34 26 37 22 40 21 M36 23.5 L39 29 M30.5 20 L26 15 M14 52 H50"/>',
   ),
   graveyard: svg(
     '<path class="pk-s" d="M22 48 V27 A10 10 0 0 1 42 27 V48"/>' +

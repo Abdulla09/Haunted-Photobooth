@@ -15,11 +15,13 @@ import graveyardFrag from '../shaders/bg_graveyard.frag.glsl?raw';
 import hellfireFrag from '../shaders/bg_hellfire.frag.glsl?raw';
 import cursedTvFrag from '../shaders/bg_cursedtv.frag.glsl?raw';
 import bloodRedFrag from '../shaders/bg_bloodred.frag.glsl?raw';
+import noiseSrc from '../shaders/scene_noise.glsl?raw';
 import { BLOOD_CENTRE, BLOOD_EDGE, GRAIN_BOTTOM, GRAIN_TOP, grainSeed } from './bloodRedScene.ts';
 import { burstCenterUv, halftoneCellPx, SUNBURST_RAYS } from './comicMath.ts';
 import { glitchStripes, MAX_GLITCH_STRIPES, tvFrameFh } from './cursedTvScene.ts';
 import { emberUniforms, MAX_EMBERS } from './hellfireScene.ts';
-import { batUniforms, MAX_BATS, moonRadiusFh, portalBoxUv, tombstoneLayout } from './nightScene.ts';
+import { treeLayout, watcherUniform } from './deadForestScene.ts';
+import { moonRadiusFh, portalBoxUv, tombstoneLayout } from './nightScene.ts';
 import type { FrameState, RenderPass } from './Pass.ts';
 
 /** Background halftone period relative to the figure's (bolder dots). */
@@ -33,6 +35,8 @@ const SUNBURST_TINT: BurstTint = [PALETTE_VEC3.yellow, PALETTE_VEC3.orange, PALE
 const NIGHT_CELL_SCALE = 2.0;
 /** Fixed tombstone layout seed. */
 const STONE_SEED = 7;
+/** Fixed Dead forest tree layout seed. */
+const TREE_SEED = 11;
 
 /**
  * Comic backgrounds, dispatched on frame.background:
@@ -43,9 +47,10 @@ const STONE_SEED = 7;
  *   radial field, sunburst centred behind the head, bold orange halftone);
  * - 'moonlit' / 'graveyard' / 'hellfire' / 'cursedTv' / 'bloodRed': bg_moonlit /
  *   bg_graveyard / bg_hellfire / bg_cursedtv / bg_bloodred.frag.glsl, fully
- *   procedural (no room), the moon / glow / halo behind the head and the scenery
- *   framed by the portal box (nightScene.ts, hellfireScene.ts, cursedTvScene.ts);
- *   Blood red is a flat grainy red field (bloodRedScene.ts).
+ *   procedural (no room), the scenery framed by the portal box (nightScene.ts).
+ *   'moonlit' is the Dead forest, a photographic night still with film noise
+ *   (scene_noise.glsl, deadForestScene.ts); Hellfire keeps the comic look
+ *   (hellfireScene.ts); Blood red is a flat grainy red field (bloodRedScene.ts).
  * Opaque output.
  */
 export class ComicBackgroundPass implements RenderPass {
@@ -61,7 +66,7 @@ export class ComicBackgroundPass implements RenderPass {
   private moonR: number | null = null;
   /** Eased TV set frame (cursedTvScene.tvFrameFh). */
   private tv: number[] | null = null;
-  private readonly bats = new Float32Array(MAX_BATS * 4);
+  private readonly trees = treeLayout(TREE_SEED);
   private readonly embers = new Float32Array(MAX_EMBERS * 4);
   private readonly glitch = new Float32Array(MAX_GLITCH_STRIPES * 4);
   private readonly stones = tombstoneLayout(STONE_SEED);
@@ -76,8 +81,10 @@ export class ComicBackgroundPass implements RenderPass {
     const gl = ctx.gl;
     this.bg = new Program(gl, vert, withIncludes(bgFrag, halftoneSrc), 'comic_bg');
     const make = (src: string, label: string) => new Program(gl, vert, withIncludes(src, halftoneSrc), label);
+    // Photographic scenes: film noise instead of the halftone screen.
+    const film = (src: string, label: string) => new Program(gl, vert, withIncludes(src, noiseSrc), label);
     this.procedural = {
-      moonlit: make(moonlitFrag, 'bg_moonlit'),
+      moonlit: film(moonlitFrag, 'bg_moonlit'),
       graveyard: make(graveyardFrag, 'bg_graveyard'),
       hellfire: make(hellfireFrag, 'bg_hellfire'),
       cursedTv: make(cursedTvFrag, 'bg_cursedtv'),
@@ -190,7 +197,8 @@ export class ComicBackgroundPass implements RenderPass {
     p.setFloat('uMoonR', this.moonR);
     switch (id) {
       case 'moonlit':
-        gl.uniform4fv(p.loc('uBats'), batUniforms(frame.twos, this.bats));
+        gl.uniform4fv(p.loc('uTrees'), this.trees);
+        p.setFloat('uWatcher', watcherUniform(frame.twos));
         break;
       case 'graveyard':
         gl.uniform4fv(p.loc('uStonesA'), this.stones.a);

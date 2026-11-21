@@ -7,53 +7,12 @@
 import { mulberry32 } from '../app/rng.ts';
 import type { PortalView } from '../portal/PortalController.ts';
 
-/** Bat count of bg_moonlit.frag.glsl (uniform vec4 uBats[MAX_BATS]). */
-export const MAX_BATS = 6;
 /** Tombstone count of bg_graveyard.frag.glsl (uniform vec4 uStones[MAX_STONES]). */
 export const MAX_STONES = 9;
 /** Stones in the back row (drawn first, smaller, hazier); the rest are the front row. */
 export const BACK_STONES = 4;
 /** Tombstone shapes: rounded top, cross, shouldered slab. */
 export const STONE_KINDS = 3;
-
-/** One bat's flight loop inside the portal box (x01 / y01 across the box, sizes in box heights). */
-interface BatPath {
-  cx: number; cy: number; rx: number; ry: number;
-  /** Loop speed, radians per twos frame (sign = direction). */
-  w: number; phase: number; size: number;
-  /** Flap period in twos frames. */
-  flap: number;
-}
-
-/** Hand-placed loops in the upper part of the box, both sides, some crossing the moon. */
-const BAT_PATHS: readonly BatPath[] = [
-  { cx: 0.17, cy: 0.80, rx: 0.07, ry: 0.04, w: 0.035, phase: 0.0, size: 0.050, flap: 4 },
-  { cx: 0.82, cy: 0.72, rx: 0.08, ry: 0.05, w: -0.03, phase: 1.7, size: 0.060, flap: 5 },
-  { cx: 0.30, cy: 0.92, rx: 0.08, ry: 0.03, w: 0.045, phase: 3.1, size: 0.036, flap: 3 },
-  { cx: 0.70, cy: 0.90, rx: 0.07, ry: 0.03, w: -0.04, phase: 4.4, size: 0.032, flap: 3 },
-  { cx: 0.88, cy: 0.52, rx: 0.05, ry: 0.04, w: 0.028, phase: 2.2, size: 0.042, flap: 4 },
-  { cx: 0.12, cy: 0.58, rx: 0.05, ry: 0.04, w: -0.033, phase: 5.3, size: 0.038, flap: 4 },
-];
-
-/**
- * Bat uniforms for twos frame `twos`: MAX_BATS x (x01, y01, size, flap) with
- * (x01, y01) the body position across the portal box (0..1, y up), size the
- * half wingspan (box heights) and flap in [-1, 1] (1 = wings up). Each bat
- * flies a figure-eight loop and flaps every `flap` twos frames, so it moves
- * on twos and loops forever.
- */
-export function batUniforms(twos: number, out = new Float32Array(MAX_BATS * 4)): Float32Array {
-  const t = Number.isFinite(twos) ? twos : 0;
-  for (let i = 0; i < MAX_BATS; i++) {
-    const b = BAT_PATHS[i];
-    const a = b.w * t + b.phase;
-    out[i * 4] = b.cx + b.rx * Math.cos(a);
-    out[i * 4 + 1] = b.cy + b.ry * Math.sin(2 * a);
-    out[i * 4 + 2] = b.size;
-    out[i * 4 + 3] = Math.cos((2 * Math.PI * (t + i)) / b.flap);
-  }
-  return out;
-}
 
 /**
  * Tombstone layout, deterministic for a seed. Two arrays of MAX_STONES vec4s,

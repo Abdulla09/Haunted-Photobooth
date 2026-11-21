@@ -2,8 +2,6 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   BACK_STONES,
-  batUniforms,
-  MAX_BATS,
   MAX_STONES,
   MOON_FALLBACK_FH,
   MOON_MAX_FH,
@@ -14,33 +12,6 @@ import {
   STONE_KINDS,
   tombstoneLayout,
 } from './nightScene.ts';
-
-describe('batUniforms', () => {
-  it('is deterministic and keeps bats in the upper portal box with flap in [-1, 1]', () => {
-    fc.assert(
-      fc.property(fc.integer({ min: 0, max: 10_000_000 }), (twos) => {
-        const u = batUniforms(twos);
-        expect(u).toEqual(batUniforms(twos));
-        expect(u.length).toBe(MAX_BATS * 4);
-        for (let i = 0; i < MAX_BATS; i++) {
-          const [x, y, size, flap] = u.subarray(i * 4, i * 4 + 4);
-          expect(x).toBeGreaterThan(0);
-          expect(x).toBeLessThan(1);
-          expect(y).toBeGreaterThan(0.4);
-          expect(y).toBeLessThan(1);
-          expect(size).toBeGreaterThan(0);
-          expect(Math.abs(flap)).toBeLessThanOrEqual(1);
-        }
-      }),
-    );
-  });
-  it('moves and flaps between twos frames, and is safe for non-finite input', () => {
-    const a = batUniforms(100), b = batUniforms(101);
-    expect(a[0]).not.toBe(b[0]);
-    expect(a[3]).not.toBe(b[3]);
-    expect(Array.from(batUniforms(NaN)).every(Number.isFinite)).toBe(true);
-  });
-});
 
 describe('tombstoneLayout', () => {
   it('is deterministic per seed, inside the box sides, the centre free, back row smaller', () => {

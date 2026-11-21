@@ -1,180 +1,247 @@
 #version 300 es
 precision highp float;
 
-// Moonlit night comic panel: a flat-banded navy-to-purple sky with bold
-// 45-degree halftone darkening toward the edges, twinkling four-point stars,
-// a huge pale full moon behind the head (flat posterized halo rings, halftone
-// craters, a cel-shaded crescent, a crisp ink rim), ink bat silhouettes
-// flapping on twos, and crooked bare tree silhouettes on a low hill framing
-// the lower corners of the portal box. No camera image (the room is not
-// shown). Analytic AA throughout (fwidth / pixel-size), so it stays crisp.
-// Opaque. Units: fh = frame heights, y up. halftone.glsl is inserted after
-// the header.
+// Dead forest (background id 'moonlit'): a cinematic, desaturated night
+// still. Near-black cold blue-grey sky (#05070A at the top to #1A2129 at the
+// horizon), a small pale hazy moon in the upper left half hidden by thin
+// drifting cloud, faint moonlight shafts slanting down through the air, a
+// soft distant tree line, three depth layers of bare twisted dead trees
+// (deadForestScene.treeLayout; farther layers lighter, softer and foggier),
+// a cold haze behind the head so a dark silhouette still reads, ground mist
+// drifting along the bottom, and film grain. Now and then a tall thin
+// figure stands between the far trees for a moment (deadForestScene
+// .watcherUniform). Everything moves on twos (uTwos). No halftone, no ink, no
+// camera image. Opaque. Units: fh = frame heights, y up; the scenery is
+// framed by the portal box. scene_noise.glsl is inserted after the header.
 
 uniform vec2 uRes;          // output size, px
-uniform vec2 uCenter;       // burst centre (head), uv
-uniform float uCell;        // bold halftone period, output px
+uniform vec2 uCenter;       // head centre (eased), uv
 uniform vec4 uBox;          // portal box, uv: x0, y0, x1, y1
 uniform float uTwos;        // 12 fps frame index
-uniform float uMoonR;       // moon radius, fh (nightScene.moonRadiusFh)
-uniform vec4 uBats[6];      // nightScene.batUniforms: dx, dy (fh from the centre), half span (fh), flap
+uniform float uMoonR;       // head-scaled radius, fh (nightScene.moonRadiusFh): haze size
+uniform vec4 uTrees[16];    // deadForestScene.treeLayout: x01, layer, height (box h), lean
+uniform vec2 uWatcher;      // deadForestScene.watcherUniform: x01, alpha
 in vec2 vUv;
 out vec4 outColor;
 
-const vec3 INK      = vec3(0.039, 0.039, 0.063);   // #0A0A10
-const vec3 SKY_TOP  = vec3(0.043, 0.082, 0.188);   // #0B1530 navy
-const vec3 SKY_MID  = vec3(0.165, 0.094, 0.275);   // #2A1846 purple
-const vec3 SKY_LOW  = vec3(0.290, 0.165, 0.420);   // #4A2A6B horizon purple
-const vec3 SKY_DOT  = vec3(0.020, 0.035, 0.110);   // darker dots of the sky hue
-const vec3 HALO_OUT = vec3(0.235, 0.200, 0.455);   // #3C3374
-const vec3 HALO_IN  = vec3(0.400, 0.360, 0.640);   // #665CA3
-const vec3 MOON     = vec3(0.937, 0.914, 0.855);   // #EFE9DA paper
-const vec3 MOON_SH  = vec3(0.800, 0.765, 0.690);   // cel shadow crescent
-const vec3 CRATER   = vec3(0.600, 0.560, 0.500);   // crater dots
-const vec3 STAR     = vec3(1.0, 0.975, 0.900);
+const vec3 SKY_TOP = vec3(0.020, 0.027, 0.039);   // #05070A
+const vec3 SKY_LOW = vec3(0.102, 0.129, 0.161);   // #1A2129
+const vec3 FOG     = vec3(0.150, 0.176, 0.203);   // lit mist
+const vec3 MOON    = vec3(0.780, 0.800, 0.815);
+const vec3 TREE    = vec3(0.010, 0.013, 0.018);
+const vec3 LIGHT   = vec3(0.560, 0.610, 0.660);   // cold moonlight
 
-const int   TREE_N  = 13;
+const float LAYER_BASE[3] = float[3](0.30, 0.16, -0.06);
+const float LAYER_FOG[3]  = float[3](0.74, 0.46, 0.0);    // mix toward the fog
+const float LAYER_SOFT[3] = float[3](3.2, 2.0, 1.2);      // edge softness, px
+const float LAYER_R0[3]   = float[3](0.022, 0.026, 0.030); // trunk radius / tree height
 
-// Tree segments in box heights from the lower corner (x inward, y up): a.xy, b.xy.
-// A crooked trunk up the side of the box with branches reaching inward.
-const vec4 TSEG[TREE_N] = vec4[TREE_N](
-  vec4(-0.04, -0.05, 0.04, 0.22), vec4(0.04, 0.22, 0.02, 0.42), vec4(0.02, 0.42, 0.07, 0.60),
-  vec4(0.07, 0.60, 0.05, 0.76), vec4(0.05, 0.76, 0.10, 0.88), vec4(0.03, 0.30, 0.15, 0.38),
-  vec4(0.15, 0.38, 0.26, 0.35), vec4(0.15, 0.38, 0.20, 0.48), vec4(0.04, 0.52, 0.14, 0.62),
-  vec4(0.14, 0.62, 0.25, 0.64), vec4(0.14, 0.62, 0.15, 0.72), vec4(0.07, 0.68, 0.18, 0.78),
-  vec4(0.18, 0.78, 0.24, 0.77));
-// Radii at a / b, box heights.
-const vec2 TRAD[TREE_N] = vec2[TREE_N](
-  vec2(0.050, 0.038), vec2(0.038, 0.028), vec2(0.028, 0.018),
-  vec2(0.018, 0.008), vec2(0.008, 0.003), vec2(0.020, 0.012),
-  vec2(0.012, 0.004), vec2(0.008, 0.003), vec2(0.016, 0.008),
-  vec2(0.008, 0.003), vec2(0.006, 0.002), vec2(0.010, 0.004),
-  vec2(0.004, 0.002));
-
-float hash12(vec2 p) {
-  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-  p3 += dot(p3, p3.yzx + 33.33);
-  return fract((p3.x + p3.y) * p3.z);
-}
-
-// 1 inside (d < 0), 1 px analytic edge; d in fh, pxs = one pixel in fh.
-float fill(float d, float pxs) { return clamp(0.5 - d / pxs, 0.0, 1.0); }
-// Same for distances whose scale is not exact.
-float fillAA(float d) { return clamp(0.5 - d / max(fwidth(d), 1e-6), 0.0, 1.0); }
-
-float taper(vec2 p, vec2 a, vec2 b, float ra, float rb) {
+float seg(vec2 p, vec2 a, vec2 b, float ra, float rb) {
   vec2 pa = p - a, ba = b - a;
   float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
   return length(pa - ba * h) - mix(ra, rb, h);
 }
 
-float tree(vec2 p) {
-  float d = 1e3;
-  for (int i = 0; i < TREE_N; i++) d = min(d, taper(p, TSEG[i].xy, TSEG[i].zw, TRAD[i].x, TRAD[i].y));
+// Bare twisted tree, p in tree heights (trunk base at the origin, top near y = 1).
+vec2 rot(vec2 v, float a) {
+  float c = cos(a), s = sin(a);
+  return vec2(c * v.x - s * v.y, s * v.x + c * v.y);
+}
+
+float treeSdf(vec2 p, float s, float lean, float r0) {
+  // Gnarl: bend the whole tree with two octaves of noise, more toward the top.
+  float k = clamp(p.y + 0.1, 0.0, 1.3);
+  p.x += (snNoise(p * 4.0 + s * 17.0) - 0.5) * 0.12 * k + (snNoise(p * 13.0 + s * 5.0) - 0.5) * 0.035 * k;
+  p.y += (snNoise(p * 9.0 - s * 3.0) - 0.5) * 0.02 * k;
+  float j = snHash1(s);
+  vec2 a = vec2(0.0, -0.2);
+  vec2 m1 = vec2(lean * 0.03 + (j - 0.5) * 0.06, 0.32);
+  vec2 m2 = vec2(lean * 0.1 - (j - 0.5) * 0.05, 0.66);
+  vec2 top = vec2(lean * 0.2 + (snHash1(s + 4.0) - 0.5) * 0.08, 1.0);
+  float d = seg(p, a, m1, r0 * 1.25, r0 * 0.85);
+  d = min(d, seg(p, m1, m2, r0 * 0.85, r0 * 0.5));
+  d = min(d, seg(p, m2, top, r0 * 0.5, r0 * 0.06));
+  // Root flare.
+  d = min(d, seg(p, vec2(0.0, 0.08), vec2(-0.08, -0.03), r0 * 0.8, r0 * 0.25));
+  d = min(d, seg(p, vec2(0.0, 0.08), vec2(0.09, -0.03), r0 * 0.8, r0 * 0.25));
+  for (int i = 0; i < 6; i++) {
+    float fi = float(i);
+    float h1 = snHash1(s * 7.3 + fi);
+    float h2 = snHash1(s * 3.1 + fi * 1.7);
+    float h3 = snHash1(s * 1.9 + fi * 3.3);
+    if (h3 < 0.18) continue;                       // some trees lose branches
+    float hy = 0.3 + 0.11 * fi + 0.07 * (h1 - 0.5);
+    vec2 st = hy < 0.32 ? mix(a, m1, (hy + 0.2) / 0.52)
+            : (hy < 0.66 ? mix(m1, m2, (hy - 0.32) / 0.34) : mix(m2, top, (hy - 0.66) / 0.34));
+    float side = mod(fi + floor(s * 3.0), 2.0) < 1.0 ? -1.0 : 1.0;
+    if (h2 > 0.85) side = -side;
+    float ang = mix(0.45, 1.25, h2) * side;        // from vertical
+    float len = ((1.1 - hy) * 0.55 + 0.06) * mix(0.6, 1.2, h3);
+    float curl = (h1 - 0.5) * 0.9 - side * 0.25;   // curving, mostly upward
+    vec2 dir = vec2(sin(ang), cos(ang));
+    vec2 p1 = st + dir * len * 0.42;
+    vec2 d2 = rot(dir, curl);
+    vec2 p2 = p1 + d2 * len * 0.33;
+    vec2 d3 = rot(dir, 2.0 * curl + (h3 - 0.5) * 0.6);
+    vec2 p3 = p2 + d3 * len * 0.28;
+    float rb = r0 * 0.62 * (1.15 - hy);
+    d = min(d, seg(p, st, p1, rb, rb * 0.62));
+    d = min(d, seg(p, p1, p2, rb * 0.62, rb * 0.34));
+    d = min(d, seg(p, p2, p3, rb * 0.34, rb * 0.05));
+    // Twigs off the elbows, thin and crooked.
+    d = min(d, seg(p, p1, p1 + rot(d2, side * 0.8 * (0.4 + h2)) * len * 0.32, rb * 0.3, rb * 0.03));
+    d = min(d, seg(p, p2, p2 + rot(d3, -side * 0.9 * (0.3 + h1)) * len * 0.24, rb * 0.2, rb * 0.02));
+  }
   return d;
 }
 
-// Bat silhouette, p in half-wingspan units (body at the origin), flap in [-1, 1].
-float bat(vec2 p, float flap) {
-  float ax = abs(p.x);
-  float yt = 0.08 + flap * 0.42 * ax + 0.12 * sin(3.14159 * min(ax, 1.0));
-  float thick = 0.36 * (1.0 - ax) + 0.04;
-  float s = fract((ax - 0.1) / 0.3);
-  float arch = 2.0 * sqrt(max(s * (1.0 - s), 0.0));
-  float yb = yt - thick + arch * 0.55 * thick;
-  float wing = max(max(p.y - yt, yb - p.y), max(ax - 1.0, 0.06 - ax));
-  float body = (length(p / vec2(0.10, 0.19)) - 1.0) * 0.10;
-  float head = length(p - vec2(0.0, 0.19)) - 0.075;
-  float ear = max(abs(ax - 0.05) - (0.33 - p.y) * 0.28, 0.2 - p.y);
-  return min(min(wing, body), min(head, ear));
+// Coverage of one layer of trees at f (fh); bx0 / bw / by0 / boxH = portal box in fh.
+float treeLayer(int layer, vec2 f, vec2 box0, vec2 boxS, float pxs) {
+  float cov = 0.0;
+  for (int i = 0; i < 16; i++) {
+    vec4 t = uTrees[i];
+    if (int(t.y + 0.5) != layer) continue;
+    float H = t.z * boxS.y;
+    vec2 base = vec2(box0.x + t.x * boxS.x, box0.y + LAYER_BASE[layer] * boxS.y);
+    vec2 p = (f - base) / H;
+    if (abs(p.x) > 0.75 || p.y < -0.25 || p.y > 1.15) continue;
+    float d = treeSdf(p, float(i) + 1.0, t.w, LAYER_R0[layer]) * H;
+    float soft = LAYER_SOFT[layer] * pxs;
+    cov = max(cov, smoothstep(soft, -soft, d));
+  }
+  return cov;
+}
+
+// Distant tree line height above the box bottom (box heights) at x (fh).
+float ridge(float x, float boxH) {
+  float u = x / boxH;
+  float h = 0.30 + 0.035 * (snNoise(vec2(u * 3.0, 1.7)) - 0.5);
+  // Crowns: spiky high-frequency bumps of bare tree tops.
+  h += 0.035 * snNoise(vec2(u * 14.0, 4.2)) + 0.018 * snNoise(vec2(u * 55.0, 9.1)) + 0.01 * snNoise(vec2(u * 140.0, 2.3));
+  return h;
+}
+
+// The watcher: very tall, thin, arms hanging long. p in figure heights (feet at the origin).
+float watcherSdf(vec2 p) {
+  float d = seg(p, vec2(0.0, 0.05), vec2(0.0, 0.78), 0.022, 0.034);
+  d = min(d, seg(p, vec2(-0.012, 0.0), vec2(-0.016, 0.42), 0.012, 0.018));
+  d = min(d, seg(p, vec2(0.012, 0.0), vec2(0.016, 0.42), 0.012, 0.018));
+  d = min(d, seg(p, vec2(-0.04, 0.78), vec2(-0.06, 0.30), 0.011, 0.007));
+  d = min(d, seg(p, vec2(0.04, 0.78), vec2(0.058, 0.32), 0.011, 0.007));
+  d = min(d, length((p - vec2(0.004, 0.875)) / vec2(0.034, 0.05)) - 1.0) ;
+  return d;
 }
 
 void main() {
-  float MOON_R = uMoonR;
-  vec2 MOON_OFF = vec2(0.0, 0.3 * uMoonR);   // moon centre above the head
   vec2 px = gl_FragCoord.xy;
   float pxs = 1.0 / uRes.y;
   float aspect = uRes.x / uRes.y;
-  vec2 f = px * pxs;                         // absolute, fh
-  vec2 q = f - uCenter * vec2(aspect, 1.0);  // from the head, fh
-  float boxH = max(uBox.w - uBox.y, 0.05);
+  vec2 f = px * pxs;
+  vec2 box0 = vec2(uBox.x * aspect, uBox.y);
+  vec2 boxS = vec2(max(uBox.z - uBox.x, 0.05) * aspect, max(uBox.w - uBox.y, 0.05));
+  vec2 b = (f - box0) / boxS;                 // across the box
+  float boxH = boxS.y;
+  float t = uTwos / 12.0;                     // seconds, stepping on twos
+  vec2 head = uCenter * vec2(aspect, 1.0);
 
-  // Sky: three flat bands, top navy -> horizon purple.
-  float g = 1.0 - clamp((f.y - uBox.y) / boxH, 0.0, 1.0);
-  float gw = max(fwidth(g), 1e-5);
-  vec3 col = mix(SKY_TOP, SKY_MID, smoothstep(0.42 - gw, 0.42 + gw, g));
-  col = mix(col, SKY_LOW, smoothstep(0.76 - gw, 0.76 + gw, g));
-  // Bold halftone darkening toward the edges (bright, clean behind the head).
-  float r = length(q);
-  float tone = 1.0 - 0.6 * smoothstep(0.32, 1.0, r);
-  col = mix(SKY_DOT, col, htCoverage(tone, px, uCell));
+  // Sky: near black at the top, cold grey-blue toward the horizon.
+  float sy = clamp((b.y - 0.28) / 0.72, 0.0, 1.0);
+  vec3 col = mix(SKY_LOW, SKY_TOP, pow(sy, 0.7));
+  col *= 0.88 + 0.24 * snFbm3(f / boxH * 1.3 + vec2(t * 0.004, 0.0));
 
-  // Moon halo: two flat rings, the outer one edged with dots.
-  vec2 qm = q - MOON_OFF;
-  float rm = length(qm);
-  float haloT = 1.0 - smoothstep(MOON_R * 1.42, MOON_R * 1.72, rm);
-  col = mix(col, HALO_OUT, 1.0 - htCoverage(1.0 - haloT, px, uCell));
-  col = mix(col, HALO_OUT, fill(rm - MOON_R * 1.42, pxs));
-  col = mix(col, HALO_IN, fill(rm - MOON_R * 1.17, pxs));
+  // Moon: small, pale, hazy, upper left of the box.
+  vec2 mc = box0 + vec2(0.2, 0.79) * boxS;
+  float mr = 0.042 * boxH;
+  float md = length(f - mc);
+  float halo = exp(-md / (0.11 * boxH)) * 0.16 + exp(-md / (0.35 * boxH)) * 0.05;
 
-  // Stars: one per 0.06 fh cell at most, four-point sparkles, twinkling on twos.
+  // Thin cloud, drifting slowly to the right, denser in bands.
+  vec2 cuv = vec2((f.x - box0.x) / boxH * 1.4 - t * 0.012, b.y * 4.2);
+  float cl = snFbm(cuv + vec2(0.0, 0.3 * snNoise(cuv * 0.5 + t * 0.01)));
+  float dens = smoothstep(0.42, 0.78, cl) * smoothstep(0.38, 0.62, b.y);
+
+  // Moon disc with faint maria, partly veiled by the cloud.
+  float disc = smoothstep(mr * 1.12, mr * 0.82, md);
+  float maria = snFbm((f - mc) / mr * 1.6 + 3.0);
+  vec3 moon = MOON * (0.8 + 0.2 * smoothstep(0.35, 0.7, maria));
+  col += LIGHT * halo * (1.0 - 0.5 * dens);
+  col = mix(col, moon, disc * (0.85 - 0.7 * dens));
+  // Cloud: lit grey near the moon, dark elsewhere.
+  vec3 cloudCol = mix(SKY_TOP * 1.6 + 0.012, LIGHT * 0.42, exp(-md / (0.2 * boxH)));
+  col = mix(col, cloudCol, dens * 0.75);
+
+  // Haze behind the head and shoulders (moonlight scattered in the mist).
+  float hr = length((f - head - vec2(0.0, 0.1 * uMoonR)) / vec2(1.25, 1.0)) / max(uMoonR, 0.05);
+  float headHaze = exp(-hr * hr * 0.32);
+  col += FOG * 0.55 * headHaze;
+
+  // Distant tree line, washed out by fog.
+  float rg = ridge(f.x, boxH);
+  float inRidge = smoothstep(4.0 * pxs / boxH, -4.0 * pxs / boxH, b.y - rg);
+  vec3 ridgeCol = mix(SKY_LOW * 0.85, FOG, 0.4);
+  col = mix(col, ridgeCol, inRidge);
+  // Thin distant trunks rising out of the tree line, lost in the haze.
   {
-    const float S = 0.06;
-    vec2 id = floor(f / S);
-    float h = hash12(id);
-    vec2 c = (id + 0.25 + 0.5 * vec2(hash12(id + 17.1), hash12(id + 41.7))) * S;
-    float k = floor((uTwos + h * 9.0) / 3.0);
-    float tw = hash12(id + k * 0.731);
-    float size = S * mix(0.08, 0.20, tw) * step(h, 0.22);
-    vec2 sp = abs(f - c);
-    float sparkle = min(sp.x / (0.18 * size) + sp.y / size, sp.y / (0.18 * size) + sp.x / size) - 1.0;
-    float star = fillAA(sparkle * size * 0.18) * step(MOON_R * 1.75, rm) * step(1e-4, size);
-    col = mix(col, STAR, star);
+    float u = (f.x - box0.x) / boxH;
+    float tr = smoothstep(0.78, 0.9, snNoise(vec2(u * 85.0, 0.5)));
+    float hh = 0.06 + 0.1 * snNoise(vec2(u * 9.0, 7.0));
+    col = mix(col, ridgeCol * 0.92, tr * smoothstep(rg + hh, rg, b.y) * 0.7);
   }
+  // Fog bank just above the tree line.
+  col = mix(col, FOG, 0.25 * exp(-abs(b.y - rg) * 14.0));
 
-  // Moon: paper face, cel crescent (light from the upper left) in dots,
-  // halftone craters, crisp ink rim.
-  {
-    vec2 u = qm / MOON_R;
-    vec3 face = MOON;
-    float crescent = fill((MOON_R - length(qm + vec2(0.20, -0.16) * MOON_R)) , pxs);
-    face = mix(face, mix(MOON_SH, MOON, htCoverage(0.55, px, uCell * 0.8)), crescent);
-    float cr = 0.0;
-    cr = max(cr, fill((length(u - vec2(-0.40, 0.34)) - 0.22) * MOON_R, pxs));
-    cr = max(cr, fill((length(u - vec2(0.36, 0.46)) - 0.15) * MOON_R, pxs));
-    cr = max(cr, fill((length(u - vec2(0.50, -0.22)) - 0.20) * MOON_R, pxs));
-    cr = max(cr, fill((length(u - vec2(-0.30, -0.52)) - 0.17) * MOON_R, pxs));
-    cr = max(cr, fill((length(u - vec2(-0.70, -0.08)) - 0.11) * MOON_R, pxs));
-    cr = max(cr, fill((length(u - vec2(0.10, 0.74)) - 0.09) * MOON_R, pxs));
-    face = mix(face, mix(CRATER, face, htCoverage(0.66, px, uCell * 1.6)), cr);
-    col = mix(col, face, fill(rm - MOON_R, pxs));
-    col = mix(col, INK, fill(abs(rm - MOON_R) - 1.4 * pxs, pxs));
-  }
+  // Moonlight shafts slanting down from the moon, broken up in the air.
+  vec2 sd = f - mc;
+  float ang = atan(sd.x, -sd.y);
+  float shaft = snNoise(vec2(ang * 4.5, 3.0 + t * 0.03));
+  float sl = length(sd);
+  shaft = smoothstep(0.5, 0.9, shaft) * smoothstep(0.15 * boxH, 0.45 * boxH, sl) * smoothstep(0.1, -0.3, sd.y / boxH);
+  shaft *= exp(-sl / (0.8 * boxH)) * (0.4 + 0.6 * snFbm3(f / boxH * 2.5 + vec2(t * 0.02, 0.0)));
 
-  // Bats (ink), flying in the upper part of the portal box.
-  {
-    float d = 1e3;
-    for (int i = 0; i < 6; i++) {
-      vec4 b = uBats[i];
-      vec2 c = vec2(mix(uBox.x, uBox.z, b.x) * aspect, uBox.y + b.y * boxH);
-      float s = b.z * boxH;
-      d = min(d, bat((f - c) / s, b.w) * s);
+  // Patchy fog density between the layers (slow drift), and bark mottling.
+  float fogPatch = snFbm3(vec2((f.x - box0.x) / boxH * 1.8 + t * 0.02, b.y * 2.6 - t * 0.006));
+  float bark = 0.8 + 0.4 * snNoise(f / boxH * vec2(40.0, 9.0));
+
+  // Far layer, the watcher among it, then fog.
+  vec3 far = mix(TREE, FOG, clamp(LAYER_FOG[0] + 0.3 * (fogPatch - 0.5), 0.0, 1.0)) * 0.92;
+  col = mix(col, far, treeLayer(0, f, box0, boxS, pxs) * (1.0 - 0.45 * fogPatch));
+  if (uWatcher.y > 0.0) {
+    float WH = 0.34 * boxH;
+    vec2 wp = (f - vec2(box0.x + uWatcher.x * boxS.x, box0.y + 0.285 * boxH)) / WH;
+    if (abs(wp.x) < 0.2 && wp.y > -0.05 && wp.y < 1.0) {
+      float wd = watcherSdf(wp) * WH;
+      float wc = smoothstep(2.2 * pxs, -2.2 * pxs, wd);
+      col = mix(col, mix(TREE, FOG, 0.45), wc * uWatcher.y * 0.85);
     }
-    col = mix(col, INK, fillAA(d));
   }
+  // Ground between the layers: dark, damp, misty.
+  float gy = clamp(b.y / 0.3, 0.0, 1.0);
+  float gEdge = 0.3 + 0.02 * (snNoise(vec2((f.x - box0.x) / boxH * 6.0, 2.0)) - 0.5);
+  col = mix(col, mix(TREE * 1.6, FOG * 0.6, gy * gy), smoothstep(gEdge + 0.02, gEdge - 0.06, b.y));
+  float fogA = snFbm3(vec2((f.x - box0.x) / boxH * 2.2 + t * 0.03, b.y * 6.0));
+  col = mix(col, FOG, (0.18 + 0.2 * fogA) * smoothstep(0.42, 0.2, b.y));
 
-  // Low hill and bare trees at the lower corners of the portal box (ink).
+  // Mid layer and its fog.
+  vec3 mid = mix(TREE * bark, FOG, clamp(LAYER_FOG[1] + 0.35 * (fogPatch - 0.5), 0.0, 1.0));
+  col = mix(col, mid, treeLayer(1, f, box0, boxS, pxs) * (1.0 - 0.25 * fogPatch));
+  col += LIGHT * 0.075 * shaft;
+  col = mix(col, FOG, (0.08 + 0.14 * fogA) * smoothstep(0.3, 0.0, b.y));
+
+  // Near trunks framing the sides, almost black.
+  col = mix(col, TREE * bark + LIGHT * 0.012 * bark, treeLayer(2, f, box0, boxS, pxs));
+
+  // Ground mist drifting along the bottom, in front of everything.
   {
-    vec2 bl = vec2(uBox.x * aspect, uBox.y);
-    vec2 br = vec2(uBox.z * aspect, uBox.y);
-    float hillY = bl.y + boxH * (0.07 + 0.025 * sin((f.x - bl.x) / boxH * 6.0) + 0.012 * sin((f.x - bl.x) / boxH * 17.0));
-    float d = (f.y - hillY);
-    vec2 tl = (f - bl) / boxH;
-    vec2 tr = vec2(br.x - f.x, f.y - br.y) / (boxH * 0.82);
-    d = min(d, tree(tl) * boxH);
-    d = min(d, tree(tr) * boxH * 0.82);
-    col = mix(col, INK, fill(d, pxs));
+    vec2 mu = vec2((f.x - box0.x) / boxH * 1.6 + t * 0.045, b.y * 5.0 - t * 0.01);
+    float mist = snFbm(mu + vec2(snFbm3(mu * 0.7 - t * 0.02) * 0.8, 0.0));
+    float a = smoothstep(0.32, 0.75, mist) * smoothstep(0.26, 0.02, b.y);
+    col = mix(col, FOG * 1.15, a * 0.6);
   }
 
+  // Soft vignette and film grain.
+  vec2 v = (vUv - 0.5) * vec2(aspect, 1.0);
+  col *= 1.0 - 0.35 * smoothstep(0.35, 1.0, length(v));
+  col *= 1.0 + 0.16 * snGrain(px, uTwos);
+  col += 0.006 * snGrain(px + 31.0, uTwos + 0.25);
   outColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }
