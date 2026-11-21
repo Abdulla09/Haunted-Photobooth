@@ -1,4 +1,5 @@
 import { mulberry32 } from '../app/rng.ts';
+import type { MaskId } from '../app/sceneOptions.ts';
 
 /** Print misregistration: base plate offset in px (red plate one way, cyan the other). */
 export const PRINT_OFFSET_PX = 1.2;
@@ -20,4 +21,14 @@ export function filmFrame(twos: number): FilmFrame {
   const radius = PRINT_JITTER_PX * rng();
   const base = PRINT_OFFSET_PX * Math.SQRT1_2; // toward the lower right
   return { seed, offset: [base + Math.cos(angle) * radius, -base + Math.sin(angle) * radius] };
+}
+
+/** Share of navy mixed into pure black by the shared grade (comic_grade.frag.glsl uShadowNavy). */
+export const SHADOW_NAVY = 0.3;
+/** Reduced lift for the Stalker mask, so its silhouette reads truly black. */
+export const SHADOW_NAVY_STALKER = 0.06;
+
+/** Navy shadow lift of the shared grade for a head mask: the stalker keeps its blacks. */
+export function shadowNavyFor(mask: MaskId): number {
+  return mask === 'stalker' ? SHADOW_NAVY_STALKER : SHADOW_NAVY;
 }
