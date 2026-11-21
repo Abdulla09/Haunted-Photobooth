@@ -1,130 +1,136 @@
 #version 300 es
 precision highp float;
 
-// Cursed TV comic panel: the portal box as an old CRT. A thick rounded ink
-// bezel inside the box edges frames a barrel-curved screen: a sickly
-// green-cyan glow behind the head in flat posterized bands (halftone dots
-// carry each band into the next), coarse 3-tone static that changes each
-// twos frame (calm right behind the head), horizontal scan lines, a slow
-// bright band rolling down, halftone darkening in the corners and, every
-// few seconds, horizontal tear stripes (cursedTvScene.glitchStripes). No
-// camera image. Analytic AA. Opaque. Units: fh = frame heights, y up.
-// halftone.glsl is inserted after the header.
+// Analog horror (background id 'cursedTv'): the whole portal is a dead
+// analog channel glowing in a dark room. Dim cold grey-blue snow with a
+// slight green cast, horizontally smeared like a real tuner, scanlines, a
+// slow dark roll bar drifting up, small vertical hold jitter with a rare slip
+// (cursedTvScene.holdOffset), line wobble, chroma bleed (colour smeared to
+// the right of the luma), VHS tracking noise along the bottom, a faint glow
+// behind the head, the picture falling off to black at the edges (no bezel).
+// Now and then a ghost image shows through the noise for a few frames
+// (cursedTvScene.ghostUniform): a dark blurry face, a standing figure, or an
+// empty hallway receding behind the person. Everything changes on twos. No
+// text, no halftone, no ink, no camera image. Opaque. Units: fh = frame
+// heights, y up. scene_noise.glsl is inserted after the header.
 
 uniform vec2 uRes;          // output size, px
 uniform vec2 uCenter;       // head centre (eased), uv
-uniform float uCell;        // bold halftone period, output px
-uniform vec4 uFrame;        // TV set (cursedTvScene.tvFrameFh): centre, half size, fh
-uniform vec2 uAxis;         // its x axis (cos, sin)
+uniform vec4 uBox;          // portal box, uv: x0, y0, x1, y1
 uniform float uTwos;        // 12 fps frame index
-uniform float uMoonR;       // glow / calm radius, fh (nightScene.moonRadiusFh)
-uniform vec4 uGlitch[3];    // cursedTvScene.glitchStripes: y01, half h, offset (box h), 0
+uniform float uMoonR;       // head-scaled radius, fh (nightScene.moonRadiusFh): glow size
+uniform vec4 uGhost;        // cursedTvScene.ghostUniform: kind, strength, x01, seed
+uniform float uHold;        // cursedTvScene.holdOffset, box heights
 in vec2 vUv;
 out vec4 outColor;
 
-const vec3 INK      = vec3(0.039, 0.039, 0.063);   // #0A0A10 bezel
-const vec3 BEZEL_HI = vec3(0.110, 0.140, 0.200);   // bevel highlight line
-const vec3 SCR_0    = vec3(0.020, 0.070, 0.065);   // darkest screen tone
-const vec3 SCR_1    = vec3(0.050, 0.235, 0.215);   // dark green-cyan
-const vec3 SCR_2    = vec3(0.184, 0.775, 0.681);   // #22B8D8 mixed with green
-const vec3 SCR_3    = vec3(0.760, 0.985, 0.900);   // pale phosphor
-const vec3 ST_MID   = vec3(0.300, 0.440, 0.420);   // static mid grey-green
+const vec3 TINT = vec3(0.60, 0.72, 0.75);   // cold grey-blue phosphor, slight green
 
-float hash12(vec2 p) {
-  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-  p3 += dot(p3, p3.yzx + 33.33);
-  return fract((p3.x + p3.y) * p3.z);
+// Low-frequency picture (luma 0..1) at screen point s (box heights from the
+// box centre, y up): the faint glow behind the head, the roll bar and the ghost.
+float picture(vec2 s, vec2 head, vec2 boxHalf, float t) {
+  float hr = length((s - head) / vec2(1.3, 1.0)) / max(uMoonR, 0.05);
+  float l = 0.21 + 0.12 * exp(-hr * hr * 0.25);
+  // Slow roll bar drifting up the picture (one pass every 9 s).
+  float yb = s.y / (2.0 * boxHalf.y) + 0.5;
+  float bar = fract(yb - t / 9.0);
+  l *= 1.0 - 0.35 * smoothstep(0.0, 0.08, bar) * smoothstep(0.2, 0.1, bar);
+  int kind = int(uGhost.x + 0.5);
+  float g = uGhost.y;
+  if (kind == 1) {
+    // Dark blurry face beside the person: head oval, eye sockets, open mouth.
+    vec2 c = vec2((uGhost.z - 0.5) * 2.0 * boxHalf.x, 0.08);
+    vec2 q = (s - c) / 0.34;
+    float face = smoothstep(1.0, 0.55, length(q / vec2(0.72, 1.0)));
+    float eyes = smoothstep(0.2, 0.06, length(vec2(abs(q.x) - 0.26, q.y - 0.12) / vec2(1.0, 0.8)));
+    float mouth = smoothstep(0.2, 0.05, length((q - vec2(0.0, -0.42)) / vec2(1.3, 0.75)));
+    float cheeks = smoothstep(0.35, 0.1, length(vec2(abs(q.x) - 0.3, q.y + 0.12)));
+    l = mix(l, l * 0.45 + 0.05 * cheeks, face * g);
+    l *= 1.0 - 0.8 * g * max(eyes, mouth);
+  } else if (kind == 2) {
+    // A tall standing figure, very soft, darker than the picture.
+    vec2 c = vec2((uGhost.z - 0.5) * 2.0 * boxHalf.x, -0.38);
+    vec2 q = s - c;
+    // Narrow legs widening to sloped shoulders, a thin neck, legs dissolving into the noise.
+    float w = mix(0.016, 0.042, smoothstep(0.05, 0.52, q.y)) * (1.0 - 0.72 * smoothstep(0.54, 0.6, q.y));
+    float body = smoothstep(0.018, -0.006, abs(q.x) - w) * smoothstep(0.0, 0.25, q.y) * smoothstep(0.63, 0.6, q.y);
+    float headF = smoothstep(0.045, 0.02, length((q - vec2(0.004, 0.67)) / vec2(0.78, 1.0)));
+    l *= 1.0 - 0.75 * g * max(body, headF);
+  } else if (kind == 3) {
+    // Empty hallway receding to a lit end behind the person.
+    vec2 d = s - head * vec2(1.0, 0.8);
+    float k = max(abs(d.x) / 0.55, abs(d.y) / 0.42);
+    float z = 1.0 / max(k, 0.02);                 // depth along the hall
+    float wall = step(abs(d.y) / 0.42, abs(d.x) / 0.55);
+    float shade = mix(0.55, 0.85, wall) * clamp(0.25 + 0.2 * z, 0.0, 1.0);
+    float doors = smoothstep(0.08, 0.0, abs(fract(z * 0.9) - 0.5) - 0.42) * wall;
+    float end = smoothstep(0.24, 0.16, k);
+    float hall = shade * (1.0 - 0.6 * doors) + 0.25 * end;
+    l = mix(l, hall * 0.7 + 0.04, g * 0.8);
+  }
+  return l;
 }
-
-float sdRoundBox(vec2 p, vec2 b, float r) {
-  vec2 d = abs(p) - b + r;
-  return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - r;
-}
-
-float fill(float d, float pxs) { return clamp(0.5 - d / pxs, 0.0, 1.0); }
 
 void main() {
   vec2 px = gl_FragCoord.xy;
   float pxs = 1.0 / uRes.y;
   float aspect = uRes.x / uRes.y;
   vec2 f = px * pxs;
-  // Work in the TV's own (rotated) frame: fh, origin at the set's centre.
-  mat2 toLocal = mat2(uAxis.x, -uAxis.y, uAxis.y, uAxis.x);
-  vec2 lf = toLocal * (f - uFrame.xy);
-  vec2 bh = uFrame.zw;
-  float boxH = 2.0 * bh.y;
-  float T = 0.07 * boxH;                      // bezel thickness
-  vec2 sh = max(bh - vec2(T), vec2(0.02));    // screen half size
-  vec2 head = toLocal * (uCenter * vec2(aspect, 1.0) - uFrame.xy);
-  float R = uMoonR;
-  float t = uTwos;
+  vec2 box0 = vec2(uBox.x * aspect, uBox.y);
+  vec2 boxS = vec2(max(uBox.z - uBox.x, 0.05) * aspect, max(uBox.w - uBox.y, 0.05));
+  float boxH = boxS.y;
+  float tw = uTwos;
+  float t = tw / 12.0;
+  vec2 cen = box0 + 0.5 * boxS;
+  vec2 s = (f - cen) / boxH;                    // screen, box heights from the centre
+  vec2 boxHalf = 0.5 * boxS / boxH;
+  vec2 head = (uCenter * vec2(aspect, 1.0) - cen) / boxH;
 
-  // Barrel-curved screen coordinates (fh), relative to the screen centre.
-  vec2 s = lf / sh;                           // -1..1 on the screen
-  float r2 = dot(s, s);
-  vec2 sp = s * (1.0 + 0.06 * r2) * sh;
-  float y01 = sp.y / boxH + 0.5;
+  // Vertical hold: the whole picture jumps (on twos).
+  s.y -= uHold;
+  float yb = s.y + 0.5;                         // 0 at the bottom of the box
+  // Scanline index (about 3 px per line) after the hold offset.
+  float LINE = 3.0 * pxs / boxH;
+  float line = floor(s.y / LINE);
+  // Line wobble, and VHS tracking tear along the bottom.
+  float wob = (snNoise(vec2(line * 0.07, t * 3.0)) - 0.5) * 0.004;
+  float trackH = 0.13 + 0.05 * snNoise(vec2(t * 0.8, 2.0));
+  float inTrack = smoothstep(trackH, trackH - 0.02, yb);
+  wob += inTrack * (snHash(vec2(line, tw)) - 0.5) * 0.04;
+  s.x += wob;
 
-  // Glitch stripes: horizontal tear + full static inside them.
-  float tear = 0.0;
-  for (int i = 0; i < 3; i++) {
-    vec4 gs = uGlitch[i];
-    float inS = step(abs(y01 - gs.x), gs.y);
-    sp.x += inS * gs.z * boxH;
-    tear = max(tear, inS);
-  }
+  // Picture with chroma bleed: colour sampled a little to the left (smears right).
+  float l = picture(s, head, boxHalf, t);
+  float lc = picture(s - vec2(0.012, 0.0), head, boxHalf, t);
 
-  // Glow behind the head: 0 at the edges, ~0.85 at the head.
-  float r = length(sp - head - vec2(0.0, 0.15 * R)) / max(R, 1e-3);
-  float glow = 0.85 * pow(1.0 - clamp(r / 3.2, 0.0, 1.0), 1.6);
-  // Rolling brighter band (moves down the screen every 6 s).
-  float roll = 1.0 - fract(t / 72.0);
-  float band = 1.0 - smoothstep(0.03, 0.09, abs(y01 - roll));
-  glow += 0.22 * band;
+  // Snow: per-line noise smeared horizontally, re-rolled each twos frame.
+  float sx = s.x / (1.6 * pxs / boxH);
+  float n0 = snHash(vec2(floor(sx), line + tw * 131.0));
+  float n1 = snHash(vec2(floor(sx) + 1.0, line + tw * 131.0));
+  float snow = mix(n0, n1, smoothstep(0.0, 1.0, fract(sx)));
+  snow = 0.75 * snow + 0.25 * snHash(vec2(floor(sx * 0.5), line * 0.5 + tw * 17.0));
+  // Sparse bright specks.
+  float speck = step(0.985, snHash(vec2(floor(sx * 0.7), line + tw * 57.0)));
+  float lum = l * (0.25 + 1.7 * snow * snow) + 0.25 * speck;
 
-  // Posterize into flat bands, halftone dots across each band edge.
-  float l = clamp(glow, 0.0, 0.999) * 3.0;
-  float li = floor(l);
-  float fr = smoothstep(0.62, 1.0, fract(l));
-  vec3 c0 = li < 0.5 ? SCR_0 : (li < 1.5 ? SCR_1 : SCR_2);
-  vec3 c1 = li < 0.5 ? SCR_1 : (li < 1.5 ? SCR_2 : SCR_3);
-  vec3 col = mix(c1, c0, htCoverage(1.0 - fr, px, uCell * 0.8));
-
-  // Coarse static, 3 tones, re-rolled each twos frame; calm behind the head.
+  // Tracking band: bright broken streaks and heavier noise.
   {
-    vec2 cell = floor(sp / (vec2(0.036, 0.012) * boxH));
-    float h = hash12(cell + vec2(t * 17.31, t * 5.13));
-    float pick = hash12(cell * 1.7 + vec2(t * 3.71, 91.0));
-    float amount = mix(0.0, 0.7, smoothstep(0.95, 1.9, r));
-    amount = max(amount, 0.8 * tear);
-    amount += 0.25 * band * step(0.95, r);
-    vec3 st = h < 0.4 ? SCR_0 : (h < 0.8 ? ST_MID : SCR_3);
-    col = mix(col, st, step(pick, amount));
+    float streak = step(0.8, snHash(vec2(line, tw * 3.0))) * step(0.5, snNoise(vec2(s.x * 30.0 + tw * 7.0, line)));
+    lum = mix(lum, 0.15 + 0.4 * snow + 0.35 * streak, inTrack * 0.85);
   }
 
-  // Scan lines: one dark row every ~4 output px.
-  {
-    float P = max(3.0, floor(uRes.y / 180.0 + 0.5));
-    float yP = lf.y / (P * pxs);
-    float fw = max(fwidth(yP), 1e-4);
-    float tri = abs(fract(yP) - 0.5);
-    col *= mix(1.0, 0.66, smoothstep(0.34 - fw, 0.34 + fw, tri));
-  }
+  // Scanlines (dark gap between lines), and a per-frame brightness flicker.
+  float lf = fract(s.y / LINE);
+  lum *= mix(0.6, 1.0, smoothstep(0.0, 0.35, lf) * smoothstep(1.0, 0.65, lf));
+  lum *= 0.94 + 0.08 * snHash1(tw * 0.37);
 
-  // Corner darkening: halftone toward the curved screen corners.
-  {
-    float v = smoothstep(1.05, 1.85, r2);
-    col = mix(col * 0.22, col, htCoverage(1.0 - v, px, uCell));
-  }
+  // Colour: luma in the cold tint, chroma from the bled sample (slightly green / blue).
+  vec3 col = TINT * lum;
+  col += vec3(-0.02, 0.012, 0.03) * (lc - l) * 6.0 + vec3(-0.004, 0.006, 0.008) * lc;
 
-  // Bezel: thick rounded ink frame inside the box edges with a bevel line.
-  {
-    float dS = sdRoundBox(lf, sh, 0.09 * boxH);
-    col = mix(col, INK, fill(-dS, pxs));
-    col = mix(col, BEZEL_HI, fill(abs(dS - 0.012 * boxH) - 0.9 * pxs, pxs));
-    float dO = sdRoundBox(lf, bh - vec2(0.012 * boxH), 0.07 * boxH);
-    col = mix(col, BEZEL_HI, fill(abs(dO) - 0.9 * pxs, pxs) * fill(-dS - 0.02 * boxH, pxs));
-  }
-
+  // The glow falls off toward the box edges (curved tube in a dark room).
+  vec2 e = s / (boxHalf + 0.04);
+  float edge = 1.0 - smoothstep(0.7, 1.3, length(e * vec2(0.9, 1.0)));
+  col *= mix(0.2, 1.0, edge);
   outColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }

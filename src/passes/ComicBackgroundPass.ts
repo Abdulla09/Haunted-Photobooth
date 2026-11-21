@@ -19,7 +19,7 @@ import noiseSrc from '../shaders/scene_noise.glsl?raw';
 import treeSrc from '../shaders/dead_tree.glsl?raw';
 import { BLOOD_CENTRE, BLOOD_EDGE, GRAIN_BOTTOM, GRAIN_TOP, grainSeed } from './bloodRedScene.ts';
 import { burstCenterUv, halftoneCellPx, SUNBURST_RAYS } from './comicMath.ts';
-import { glitchStripes, MAX_GLITCH_STRIPES, tvFrameFh } from './cursedTvScene.ts';
+import { ghostUniform, holdOffset } from './cursedTvScene.ts';
 import { emberUniforms, MAX_EMBERS } from './hellfireScene.ts';
 import { treeLayout, watcherUniform } from './deadForestScene.ts';
 import { CEMETERY_TREE, gravestoneLayout } from './fogCemeteryScene.ts';
@@ -50,8 +50,10 @@ const TREE_SEED = 11;
  * - 'moonlit' / 'graveyard' / 'hellfire' / 'cursedTv' / 'bloodRed': bg_moonlit /
  *   bg_graveyard / bg_hellfire / bg_cursedtv / bg_bloodred.frag.glsl, fully
  *   procedural (no room), the scenery framed by the portal box (nightScene.ts).
- *   'moonlit' is the Dead forest, a photographic night still with film noise
- *   (scene_noise.glsl, deadForestScene.ts); Hellfire keeps the comic look
+ *   'moonlit' (Dead forest), 'graveyard' (Fog cemetery) and 'cursedTv'
+ *   (Analog horror) are photographic night stills with film noise
+ *   (scene_noise.glsl, dead_tree.glsl; deadForestScene.ts,
+ *   fogCemeteryScene.ts, cursedTvScene.ts); Hellfire keeps the comic look
  *   (hellfireScene.ts); Blood red is a flat grainy red field (bloodRedScene.ts).
  * Opaque output.
  */
@@ -66,11 +68,8 @@ export class ComicBackgroundPass implements RenderPass {
   private center: [number, number] | null = null;
   private box: [number, number, number, number] | null = null;
   private moonR: number | null = null;
-  /** Eased TV set frame (cursedTvScene.tvFrameFh). */
-  private tv: number[] | null = null;
   private readonly trees = treeLayout(TREE_SEED);
   private readonly embers = new Float32Array(MAX_EMBERS * 4);
-  private readonly glitch = new Float32Array(MAX_GLITCH_STRIPES * 4);
   private readonly stones = gravestoneLayout(STONE_SEED);
   private readonly pickTarget: (frame: FrameState) => Target | null;
 
@@ -89,7 +88,7 @@ export class ComicBackgroundPass implements RenderPass {
       moonlit: film(moonlitFrag, 'bg_moonlit'),
       graveyard: film(graveyardFrag, 'bg_graveyard'),
       hellfire: make(hellfireFrag, 'bg_hellfire'),
-      cursedTv: make(cursedTvFrag, 'bg_cursedtv'),
+      cursedTv: film(cursedTvFrag, 'bg_cursedtv'),
       bloodRed: make(bloodRedFrag, 'bg_bloodred'),
     };
     this.feed = new Program(gl, vert, feedFrag, 'feed');
@@ -210,16 +209,10 @@ export class ComicBackgroundPass implements RenderPass {
       case 'hellfire':
         gl.uniform4fv(p.loc('uEmbers'), emberUniforms(frame.twos, this.embers));
         break;
-      case 'cursedTv': {
-        const tf = tvFrameFh(frame.portal, res[0] / res[1]);
-        if (!this.tv) this.tv = tf;
-        for (let i = 0; i < 6; i++) this.tv[i] += (tf[i] - this.tv[i]) * CENTER_EASE;
-        const len = Math.hypot(this.tv[4], this.tv[5]) || 1;
-        p.setFloat('uFrame', [this.tv[0], this.tv[1], this.tv[2], this.tv[3]]);
-        p.setFloat('uAxis', [this.tv[4] / len, this.tv[5] / len]);
-        gl.uniform4fv(p.loc('uGlitch'), glitchStripes(frame.twos, this.glitch));
+      case 'cursedTv':
+        p.setFloat('uGhost', ghostUniform(frame.twos));
+        p.setFloat('uHold', holdOffset(frame.twos));
         break;
-      }
       case 'bloodRed':
         p.setFloat('uCentre', BLOOD_CENTRE);
         p.setFloat('uEdge', BLOOD_EDGE);

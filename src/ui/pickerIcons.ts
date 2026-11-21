@@ -50,10 +50,12 @@ export const BACKGROUND_ICONS: Record<BackgroundId, string> = {
   hellfire: svg(
     '<path class="pk-f" d="M32 12 C36 22 46 26 44 38 C43 46 37 50 32 50 C27 50 21 46 20 38 C19 30 26 26 26 18 C30 22 30 26 32 28 C33 22 31 18 32 12 Z"/>',
   ),
+  // Analog horror: broken scan lines of a dead channel with a faint face in the noise.
   cursedTv: svg(
-    '<rect class="pk-s" x="14" y="24" width="36" height="24" rx="4"/>' +
-      '<path class="pk-s" d="M32 24 L24 13 M32 24 L40 13 M20 32 H36 M20 39 H31"/>' +
-      '<circle class="pk-f" cx="44" cy="36" r="2"/>',
+    '<ellipse cx="32" cy="31" rx="10" ry="13" fill="#5E6E72" opacity="0.35"/>' +
+      '<ellipse cx="28" cy="29" rx="2.2" ry="1.8" fill="#070507"/><ellipse cx="36" cy="29" rx="2.2" ry="1.8" fill="#070507"/>' +
+      '<path class="pk-s pk-thin" d="M12 18 H30 M36 18 H52 M12 24 H22 M27 24 H52 M12 38 H40 M45 38 H52 M12 44 H18 M24 44 H52"/>' +
+      '<path class="pk-s pk-thin" d="M12 50 H28 M33 49 H52" opacity="0.6"/>',
   ),
   bloodRed: svg(
     '<circle cx="32" cy="32" r="22" fill="#D80F1A"/>' +

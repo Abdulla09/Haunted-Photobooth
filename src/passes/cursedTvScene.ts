@@ -1,68 +1,62 @@
 /**
- * Pure animation helpers of the Cursed TV background (bg_cursedtv.frag.glsl).
- * No GL imports, so everything here runs in Vitest.
+ * Pure timing helpers of the Analog horror background (bg_cursedtv.frag.glsl,
+ * id 'cursedTv'): when a faint ghost image shows through the static and how
+ * the picture jitters vertically. No GL imports, so everything here runs in
+ * Vitest. All functions take the 12 fps twos frame index and are
+ * deterministic; non-finite input counts as frame 0.
  */
 import { mulberry32 } from '../app/rng.ts';
 
-/** Stripe count of bg_cursedtv.frag.glsl (uniform vec4 uGlitch[MAX_GLITCH_STRIPES]). */
-export const MAX_GLITCH_STRIPES = 3;
-/** One glitch per period (twos frames, 12 fps): every ~3.3 s, at a seeded offset inside it. */
-export const GLITCH_PERIOD = 40;
-/** A glitch lasts this many twos frames. */
-export const GLITCH_FRAMES = 3;
+/** One ghost image per period (twos frames): every 5 s at 12 fps. */
+export const GHOST_PERIOD = 60;
+/** A ghost image lasts this many twos frames (flickering inside). */
+export const GHOST_FRAMES = 5;
+/** Ghost kinds: 0 none, 1 a dark blurry face, 2 a standing figure, 3 an empty hallway. */
+export const GHOST_KINDS = 4;
+
+const frameOf = (twos: number): number => (Number.isFinite(twos) ? Math.floor(twos) : 0);
 
 /**
- * Glitch stripe uniforms for twos frame `twos`: MAX_GLITCH_STRIPES x
- * (y01, halfH, offset, 0), y01 the stripe centre across the portal box
- * (y up), halfH its half height in box heights and offset the horizontal
- * tear in box heights. Inactive stripes have halfH = 0. Exactly one glitch
- * of GLITCH_FRAMES frames per GLITCH_PERIOD, its start and its stripes
- * derived from the period / frame index, so the schedule is deterministic.
+ * Ghost uniform for twos frame `twos`: [kind, strength, x01, seed]. Once per
+ * GHOST_PERIOD, for GHOST_FRAMES contiguous frames at a seeded offset, one
+ * seeded kind (1..3) shows at a seeded strength; the first frame always
+ * shows, later ones may drop out (strength 0) so it flickers. x01 is where a
+ * face / figure stands across the box (beside the person: [0.12, 0.3] or
+ * [0.7, 0.88]); seed varies the shape. Outside the window: [0, 0, x01, seed].
  */
-export function glitchStripes(twos: number, out = new Float32Array(MAX_GLITCH_STRIPES * 4)): Float32Array {
-  out.fill(0);
-  const t = Number.isFinite(twos) ? Math.floor(twos) : 0;
-  const k = Math.floor(t / GLITCH_PERIOD);
-  const start = Math.floor(mulberry32((k * 7919 + 13) >>> 0)() * (GLITCH_PERIOD - GLITCH_FRAMES + 1));
-  const local = t - k * GLITCH_PERIOD - start;
-  if (local < 0 || local >= GLITCH_FRAMES) return out;
-  const rnd = mulberry32((k * 31 + local * 7 + 5) >>> 0);
-  const n = 1 + Math.floor(rnd() * MAX_GLITCH_STRIPES);
-  for (let i = 0; i < n; i++) {
-    const y01 = 0.1 + 0.8 * rnd();
-    const halfH = 0.012 + 0.03 * rnd();
-    const offset = (rnd() < 0.5 ? -1 : 1) * (0.02 + 0.06 * rnd());
-    out.set([y01, halfH, offset, 0], i * 4);
-  }
-  return out;
+export function ghostUniform(twos: number): [number, number, number, number] {
+  const t = frameOf(twos);
+  const k = Math.floor(t / GHOST_PERIOD);
+  const rnd = mulberry32((Math.imul(k, 0x45d9f3b) ^ 0x1b873593) >>> 0);
+  const start = Math.floor(rnd() * (GHOST_PERIOD - GHOST_FRAMES + 1));
+  const kind = 1 + Math.floor(rnd() * (GHOST_KINDS - 1));
+  const x01 = rnd() < 0.5 ? 0.12 + 0.18 * rnd() : 0.7 + 0.18 * rnd();
+  const seed = Math.floor(rnd() * 1000);
+  const strength = 0.45 + 0.55 * rnd();
+  const local = t - k * GHOST_PERIOD - start;
+  if (local < 0 || local >= GHOST_FRAMES) return [0, 0, x01, seed];
+  const drop = local > 0 && mulberry32((t * 2654435761) >>> 0)() < 0.35;
+  if (drop) return [0, 0, x01, seed];
+  return [kind, strength * (local === 0 ? 0.7 : 1), x01, seed];
 }
 
-/** Screen_Space point (x right, y down, 0..1). */
-interface Pt { readonly x: number; readonly y: number }
+/** Vertical hold: small jitter every frame, max offset (box heights). */
+export const HOLD_JITTER = 0.004;
+/** Every HOLD_SLIP_PERIOD frames the picture slips for one frame by up to HOLD_SLIP. */
+export const HOLD_SLIP_PERIOD = 36;
+export const HOLD_SLIP = 0.06;
 
 /**
- * The TV set's frame from the (unscaled) portal quad TL, TR, BR, BL: a
- * rotated rectangle [cx, cy, halfW, halfH, cos, sin] in fh (x right, y up,
- * frame height = 1), centred on the quad, sides the averaged quad edges, so
- * the bezel follows a tilted portal instead of its bounding box. The whole
- * frame without a (valid) quad.
+ * Vertical hold offset (box heights, + = picture up) for twos frame `twos`:
+ * a jitter in [-HOLD_JITTER, HOLD_JITTER] each frame plus, on one seeded
+ * frame per HOLD_SLIP_PERIOD, a slip of [0.02, HOLD_SLIP].
  */
-export function tvFrameFh(view: { quad: readonly Pt[] | null }, aspect: number): [number, number, number, number, number, number] {
-  const full: [number, number, number, number, number, number] = [aspect / 2, 0.5, aspect / 2, 0.5, 1, 0];
-  const q = view.quad;
-  if (!q || q.length !== 4 || !(aspect > 0)) return full;
-  const p = q.map((v) => [v.x * aspect, 1 - v.y]);
-  if (!p.every(([x, y]) => Number.isFinite(x) && Number.isFinite(y))) return full;
-  const [tl, tr, br, bl] = p;
-  const ux = (tr[0] - tl[0] + br[0] - bl[0]) / 2, uy = (tr[1] - tl[1] + br[1] - bl[1]) / 2;
-  const vx = (tl[0] - bl[0] + tr[0] - br[0]) / 2, vy = (tl[1] - bl[1] + tr[1] - br[1]) / 2;
-  const w = Math.hypot(ux, uy), h = Math.hypot(vx, vy);
-  if (w < 1e-3 || h < 1e-3) return full;
-  const cx = (tl[0] + tr[0] + br[0] + bl[0]) / 4, cy = (tl[1] + tr[1] + br[1] + bl[1]) / 4;
-  return [cx, cy, w / 2, h / 2, ux / w, uy / w];
-}
-
-/** Whether a glitch shows on twos frame `twos`. */
-export function glitchActive(twos: number): boolean {
-  return glitchStripes(twos)[1] > 0;
+export function holdOffset(twos: number): number {
+  const t = frameOf(twos);
+  const jitter = (mulberry32((t * 0x9e3779b1) >>> 0)() * 2 - 1) * HOLD_JITTER;
+  const k = Math.floor(t / HOLD_SLIP_PERIOD);
+  const r = mulberry32((k * 7919 + 101) >>> 0);
+  const slipAt = Math.floor(r() * HOLD_SLIP_PERIOD);
+  const slip = t - k * HOLD_SLIP_PERIOD === slipAt ? 0.02 + (HOLD_SLIP - 0.02) * r() : 0;
+  return jitter + slip;
 }
