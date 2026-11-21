@@ -1,15 +1,21 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseMaskAsset, type MaskAssetHeader } from './maskAsset.ts';
-import { CANONICAL_ANCHORS, fitMaskAnchors, fitPoint, maskFitMatrix } from './maskFit.ts';
-import { candleFlicker, CANDLE_FLICKER, PUMPKIN_FIT } from './pumpkinMath.ts';
+import { CANONICAL_ANCHORS, fitMaskAnchors, fitPoint, jawAngle, maskFitMatrix, rotateJaw, type V3 as FitV3 } from './maskFit.ts';
+import { CANDLE_DIP_EVERY, candleFlicker, CANDLE_FLICKER, PUMPKIN_FIT } from './pumpkinMath.ts';
 
 /*
- * The original procedural jack-o'-lantern (scripts/build-procedural-pumpkin.mjs)
+ * The original procedural rotting jack-o'-lantern (scripts/build-procedural-pumpkin.mjs)
  * in the mask-asset layout: public/models/pumpkin.json + pumpkin.bin.
  */
 type V3 = [number, number, number];
-type PumpkinHeader = MaskAssetHeader & { bounds: { min: V3; max: V3 }; wall: number; candle: V3 };
+type PumpkinHeader = MaskAssetHeader & {
+  bounds: { min: V3; max: V3 };
+  wall: number;
+  candle: V3;
+  jaw: { back: number };
+  drips: [number, number, number, number][];
+};
 
 const header = JSON.parse(readFileSync(new URL('../../public/models/pumpkin.json', import.meta.url), 'utf8')) as PumpkinHeader;
 const raw = readFileSync(new URL('../../public/models/pumpkin.bin', import.meta.url));
@@ -21,8 +27,8 @@ describe('procedural pumpkin asset', () => {
   const a = header.anchors;
 
   it('parses and stays within the triangle / size budget', () => {
-    expect(asset.indices.length / 3).toBeLessThanOrEqual(60000);
-    expect(raw.byteLength).toBeLessThanOrEqual(1.5 * 1024 * 1024);
+    expect(asset.indices.length / 3).toBeLessThanOrEqual(110000);
+    expect(raw.byteLength).toBeLessThanOrEqual(2.3 * 1024 * 1024);
   });
 
   it('is a head-sized pumpkin (~26 cm wide, ~21-22 cm body, stem on top) centred on x = 0', () => {
@@ -38,8 +44,8 @@ describe('procedural pumpkin asset', () => {
     expect(header.wall).toBeLessThanOrEqual(2.8);
   });
 
-  it('has the shell, interior and stem parts, contiguous and covering every index', () => {
-    expect(header.parts.map((p) => p.name)).toEqual(['shell', 'interior', 'stem']);
+  it('has the shell, interior, jaw, stem, pulp and seeds parts, contiguous and covering every index', () => {
+    expect(header.parts.map((p) => p.name)).toEqual(['shell', 'interior', 'jaw', 'stem', 'pulp', 'seeds']);
     let next = 0;
     for (const p of header.parts) {
       expect(p.firstIndex).toBe(next);
@@ -76,13 +82,88 @@ describe('procedural pumpkin asset', () => {
     expect(glow).toBeLessThan(0.6 * shell.indexCount);
   });
 
-  it('has the stem above the body and the candle inside the hollow, low', () => {
-    const stem = header.parts[2];
+  it('has the stem above the body and the candle inside the hollow, low and behind the jaw', () => {
+    const stem = header.parts[3];
     let lowest = Infinity;
     for (let i = stem.firstIndex; i < stem.firstIndex + stem.indexCount; i++) lowest = Math.min(lowest, asset.positions[asset.indices[i] * 3 + 1]);
-    expect(lowest).toBeGreaterThan(a.eyeL[1] + 2);
-    expect(header.candle[1]).toBeLessThan(a.mouth[1]);
+    expect(lowest).toBeGreaterThan(a.eyeL[1] + 1.5);
+    expect(header.candle[1]).toBeLessThan(a.noseTip[1]);
     expect(header.candle[1]).toBeGreaterThan(min[1] + header.wall);
+    expect(header.candle[2]).toBeLessThan(header.jaw.back);
+  });
+
+  /** Indices of a part's vertices (deduplicated). */
+  const vertsOf = (name: string): number[] => {
+    const p = header.parts.find((q) => q.name === name);
+    if (!p) throw new Error(name);
+    const s = new Set<number>();
+    for (let i = p.firstIndex; i < p.firstIndex + p.indexCount; i++) s.add(asset.indices[i]);
+    return [...s];
+  };
+  const pos = (v: number): FitV3 => [asset.positions[v * 3], asset.positions[v * 3 + 1], asset.positions[v * 3 + 2]];
+
+  it('splits off a lower jaw in front of the split plane, below the eyes, holding the lower lip', () => {
+    const jaw = vertsOf('jaw');
+    expect(jaw.length).toBeGreaterThan(1000);
+    let front = -Infinity;
+    for (const v of jaw) {
+      const p = pos(v);
+      expect(p[2]).toBeGreaterThan(header.jaw.back - 0.3);
+      expect(p[1]).toBeLessThan(a.eyeL[1] - 1);
+      front = Math.max(front, p[2]);
+    }
+    expect(front).toBeGreaterThan(a.mouth[2] - 1.5); // reaches the front of the face
+    // the rigid shell keeps no skin in front of the mouth below the lip line
+    for (const v of vertsOf('shell')) {
+      const p = pos(v);
+      if (Math.abs(p[0]) < 3 && p[2] > a.mouth[2] - 1) expect(p[1]).toBeGreaterThan(a.mouth[1] - 1);
+    }
+  });
+
+  it('opens the jaw down and back about the hinge, ~2.2-4.5 cm at the lip when fully open', () => {
+    const open = jawAngle(1, PUMPKIN_FIT);
+    expect(open).toBeGreaterThan(0);
+    const h = a.jawHinge;
+    let lip: FitV3 = [0, 0, -Infinity];
+    for (const v of vertsOf('jaw')) {
+      const p = pos(v);
+      if (Math.abs(p[0]) < 1 && p[2] > lip[2]) lip = p;
+    }
+    const q = rotateJaw(lip, h, open);
+    expect(lip[1] - q[1]).toBeGreaterThan(2.2);
+    expect(lip[1] - q[1]).toBeLessThan(4.5);
+    expect(q[2]).toBeLessThan(lip[2]);
+    expect(jawAngle(0, PUMPKIN_FIT)).toBe(0);
+  });
+
+  it('has pulp strands and seeds in the openings, weighted 0 (rigid) .. 1 (with the jaw)', () => {
+    for (const name of ['pulp', 'seeds']) {
+      let rigid = 0, jawed = 0;
+      for (const v of vertsOf(name)) {
+        const w = asset.uvs[v * 2 + 1] / 65535;
+        if (w < 0.01) rigid++;
+        if (w > 0.95) jawed++;
+        const p = pos(v);
+        expect(Math.abs(p[0])).toBeLessThan(9);
+        expect(p[1]).toBeGreaterThan(min[1]);
+        expect(p[1]).toBeLessThan(max[1]);
+      }
+      expect(rigid).toBeGreaterThan(0);
+      expect(jawed).toBeGreaterThan(0);
+    }
+  });
+
+  it('lists a few wet drips running down from the openings on the front', () => {
+    expect(header.drips.length).toBeGreaterThanOrEqual(3);
+    expect(header.drips.length).toBeLessThanOrEqual(8);
+    for (const [x, top, len, w] of header.drips) {
+      expect(Math.abs(x)).toBeLessThan(7);
+      expect(top).toBeLessThan(a.eyeL[1] + 1);
+      expect(top - len).toBeGreaterThan(min[1]);
+      expect(len).toBeGreaterThan(0.5);
+      expect(w).toBeGreaterThan(0.05);
+      expect(w).toBeLessThan(0.5);
+    }
   });
 
   it('has the carved features facing +Z in face order', () => {
@@ -119,14 +200,24 @@ describe('candleFlicker', () => {
   it('is deterministic, stays in range and changes between twos frames', () => {
     const seen = new Set<number>();
     for (let i = 0; i < 200; i++) {
-      const [b, s] = candleFlicker(i);
-      expect(candleFlicker(i)).toEqual([b, s]);
+      const [b, s, ph] = candleFlicker(i);
+      expect(candleFlicker(i)).toEqual([b, s, ph]);
       expect(b).toBeGreaterThanOrEqual(CANDLE_FLICKER[0]);
       expect(b).toBeLessThanOrEqual(CANDLE_FLICKER[1]);
       expect(Math.abs(s)).toBeLessThanOrEqual(1);
+      expect(ph).toBeGreaterThanOrEqual(0);
+      expect(ph).toBeLessThan(1);
       seen.add(Math.round(b * 100));
     }
     expect(seen.size).toBeGreaterThan(10);
     expect(candleFlicker(Number.NaN)).toEqual(candleFlicker(0));
+  });
+
+  it('mostly burns steady-dim with occasional deep dips (the flame gutters)', () => {
+    const n = 700;
+    let dips = 0;
+    for (let i = 0; i < n; i++) if (candleFlicker(i)[0] < 0.69) dips++;
+    expect(dips / n).toBeGreaterThan(0.5 / CANDLE_DIP_EVERY);
+    expect(dips / n).toBeLessThan(2 / CANDLE_DIP_EVERY);
   });
 });

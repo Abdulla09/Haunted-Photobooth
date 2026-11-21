@@ -6,26 +6,32 @@ import pumpkinFrag from '../shaders/pumpkin.frag.glsl?raw';
 import pumpkinVert from '../shaders/pumpkin.vert.glsl?raw';
 import { FACE_FAR, FACE_FOVY_RAD, FACE_NEAR, normalMat3, perspectiveMat4 } from './faceProjection.ts';
 import { loadMaskAsset, PUMPKIN_ASSET_URL, type MaskAsset, type MaskPart } from './maskAsset.ts';
-import { maskFitMatrix } from './maskFit.ts';
+import { jawAngle, maskFitMatrix } from './maskFit.ts';
 import type { FrameState, RenderPass } from './Pass.ts';
 import { candleFlicker, PUMPKIN_FIT } from './pumpkinMath.ts';
 import { LIGHT_DIR } from './SkullPass.ts';
 
-const PART_ID: Partial<Record<MaskPart['name'], number>> = { shell: 0, interior: 1, stem: 2 };
+/** Shader paths: the wall parts (shell, interior, jaw) share one. */
+const PART_ID: Partial<Record<MaskPart['name'], number>> = { shell: 0, interior: 0, jaw: 0, stem: 2, pulp: 3, seeds: 4 };
 /** Candle position when the header has none, model cm. */
-const DEFAULT_CANDLE: [number, number, number] = [0, -7.9, -4.1];
+const DEFAULT_CANDLE: [number, number, number] = [0.6, -5.3, -4.6];
+/** Drip slots in the shader. */
+const MAX_DRIPS = 8;
 
 /**
  * The procedural jack-o'-lantern head (public/models/pumpkin.*,
  * scripts/build-procedural-pumpkin.mjs), fitted onto MediaPipe's canonical
  * face (pumpkinMath.ts PUMPKIN_FIT: the carved eyes over the eyes): model =
  * face matrix * fit, view = identity, the face projection with the output
- * aspect. Soft realistic shading (fibre / bump relief in the shader) with a
- * flickering candle lighting the inside and glowing around the cuts (pumpkin.frag.glsl;
- * the flicker changes on twos), one draw per part (shell, interior, stem)
- * into a 4x MSAA layer with depth (MsaaMeshLayer). The hollow is closed
- * except for the carving, so through the cuts only the lit inner wall shows,
- * never the face behind. The hair / ear / neck hiding is ComicFigurePass's
+ * aspect. The jaw part rotates about the hinge with the smoothed jawOpen
+ * blendshape (vertex shader), the pulp strands spanning the mouth by their
+ * per-vertex jaw weight, so they stretch. Soft realistic rotting shading
+ * (rot, mould, scratches and drips in the shader) with a dim, uneven,
+ * flickering candle lighting the inside (pumpkin.frag.glsl; the flicker
+ * changes on twos), one draw per part into a 4x MSAA layer with depth
+ * (MsaaMeshLayer). The hollow is closed except for the carving and the jaw
+ * crack, so through the cuts only the candle-lit inside shows, never the face
+ * behind. The hair / ear / neck hiding is ComicFigurePass's
  * shared head zone. Draws nothing until the asset has loaded.
  */
 export class PumpkinPass implements RenderPass {
@@ -37,6 +43,9 @@ export class PumpkinPass implements RenderPass {
   private buffers: WebGLBuffer[] = [];
   private parts: MaskPart[] = [];
   private candle: [number, number, number] = DEFAULT_CANDLE;
+  private hinge: [number, number, number] = [0, -2.6, -5.4];
+  private readonly drips = new Float32Array(MAX_DRIPS * 4);
+  private dripCount = 0;
   private ready = false;
   private disposed = false;
   private readonly fit = new Float32Array(16);
@@ -91,6 +100,11 @@ export class PumpkinPass implements RenderPass {
     this.parts = asset.header.parts;
     const c = asset.header.candle;
     if (c) this.candle = [c[0], c[1], c[2]];
+    const hg = asset.header.anchors.jawHinge;
+    this.hinge = [hg[0], hg[1], hg[2]];
+    const drips = (asset.header.drips ?? []).slice(0, MAX_DRIPS);
+    drips.forEach((d, i) => this.drips.set(d, i * 4));
+    this.dripCount = drips.length;
     maskFitMatrix(asset.header.anchors, PUMPKIN_FIT, this.fit);
     if (!normalMat3(this.fit, this.fitNormal)) throw new Error('pumpkin: singular fit');
     this.ready = true;
@@ -122,11 +136,20 @@ export class PumpkinPass implements RenderPass {
     p.setFloat('uLightDir', LIGHT_DIR);
     p.setFloat('uCandle', this.candle);
     p.setFloat('uFlicker', candleFlicker(frame.twos));
+    p.setFloat('uHinge', this.hinge);
+    const lDrip = p.loc('uDrip[0]');
+    if (lDrip) gl.uniform4fv(lDrip, this.drips);
+    p.setInt('uDripCount', this.dripCount);
+    const jaw = jawAngle(frame.face.blend.jawOpen, PUMPKIN_FIT);
     mul3(this.faceNormal, this.fitNormal, this.normalMat);
     gl.uniformMatrix3fv(p.loc('uNormalMat'), false, this.normalMat);
     gl.bindVertexArray(this.vao);
     for (const part of this.parts) {
       p.setInt('uPart', PART_ID[part.name] ?? 0);
+      // The jaw rotates whole; the pulp by its per-vertex weight; the rest is rigid.
+      const moves = part.name === 'jaw' || part.name === 'pulp' || part.name === 'seeds';
+      p.setFloat('uJaw', moves ? jaw : 0);
+      p.setInt('uJawByUv', part.name === 'pulp' || part.name === 'seeds' ? 1 : 0);
       gl.drawElements(gl.TRIANGLES, part.indexCount, gl.UNSIGNED_SHORT, part.firstIndex * 2);
     }
     this.layer.end(target, frame.size);

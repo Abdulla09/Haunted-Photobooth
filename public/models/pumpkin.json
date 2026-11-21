@@ -1,112 +1,192 @@
 {
  "version": 2,
  "units": "cm",
- "note": "Original procedural jack-o'-lantern (SDF + surface nets, scripts/build-procedural-pumpkin.mjs) in canonical face space, +Y up, +Z front. No texture: uv.x = ambient openness 0..1; uv.y = wall coordinate (shell and interior): skin 0..0.5 (half the rim glow, 0.5 at the edge of an opening), cut faces 0.5..1 (outer skin .. inner wall), inner wall 1; stem: 0. Anchors: the carved features on the outer skin (chin: the skin at the canonical chin height); jawHinge unused (no moving jaw).",
- "vertexCount": 29146,
- "indexCount": 169404,
+ "note": "Original procedural rotting jack-o'-lantern (SDF + surface nets, scripts/build-procedural-pumpkin.mjs) in canonical face space, +Y up, +Z front. No texture: uv.x = ambient openness 0..1; uv.y on shell / interior / jaw = wall coordinate: skin 0..0.5 (half the edge proximity, 0.5 at the edge of an opening or the jaw crack), cut faces 0.5..1 (outer skin .. inner wall), inner wall 1; stem 0; pulp / seeds = jaw weight 0..1. The jaw part (and the pulp by its weight) rotates about anchors.jawHinge (x axis). jaw.back: the split plane behind the face. drips: [x, top y, length, half width] wet streaks on the front skin. Anchors: the nominal eyes, nose, mouth and chin on the outer skin.",
+ "vertexCount": 50178,
+ "indexCount": 293958,
  "indexType": "uint16",
  "uvType": "unorm16",
  "layout": {
   "positions": {
    "byteOffset": 0,
-   "byteLength": 349752
+   "byteLength": 602136
   },
   "normals": {
-   "byteOffset": 349752,
-   "byteLength": 349752
+   "byteOffset": 602136,
+   "byteLength": 602136
   },
   "uvs": {
-   "byteOffset": 699504,
-   "byteLength": 116584
+   "byteOffset": 1204272,
+   "byteLength": 200712
   },
   "indices": {
-   "byteOffset": 816088,
-   "byteLength": 338808
+   "byteOffset": 1404984,
+   "byteLength": 587916
   }
  },
  "parts": [
   {
    "name": "shell",
    "firstIndex": 0,
-   "indexCount": 80394,
+   "indexCount": 80955,
    "textured": false,
    "color": [
-    0.851,
-    0.325,
+    0.71,
+    0.322,
     0.102
    ]
   },
   {
    "name": "interior",
-   "firstIndex": 80394,
-   "indexCount": 73800,
+   "firstIndex": 80955,
+   "indexCount": 83010,
    "textured": false,
    "color": [
-    0.949,
-    0.722,
-    0.376
+    0.851,
+    0.69,
+    0.38
+   ]
+  },
+  {
+   "name": "jaw",
+   "firstIndex": 163965,
+   "indexCount": 79284,
+   "textured": false,
+   "color": [
+    0.71,
+    0.322,
+    0.102
    ]
   },
   {
    "name": "stem",
-   "firstIndex": 154194,
-   "indexCount": 15210,
+   "firstIndex": 243249,
+   "indexCount": 32082,
    "textured": false,
    "color": [
     0.29,
-    0.247,
-    0.133
+    0.251,
+    0.188
+   ]
+  },
+  {
+   "name": "pulp",
+   "firstIndex": 275331,
+   "indexCount": 14427,
+   "textured": false,
+   "color": [
+    0.839,
+    0.569,
+    0.227
+   ]
+  },
+  {
+   "name": "seeds",
+   "firstIndex": 289758,
+   "indexCount": 4200,
+   "textured": false,
+   "color": [
+    0.902,
+    0.847,
+    0.69
    ]
   }
  ],
  "bounds": {
   "min": [
-   -13.309,
-   -10.637,
-   -14.715
+   -12.334,
+   -10.218,
+   -14.6
   ],
   "max": [
-   12.438,
-   14.42,
-   7.963
+   12.609,
+   12.787,
+   8.084
   ]
  },
  "wall": 2.5,
  "candle": [
-  0,
-  -6.37,
-  -4.1
+  0.6,
+  -5.319,
+  -4.6
+ ],
+ "jaw": {
+  "back": -2.2
+ },
+ "drips": [
+  [
+   4.309,
+   1.246,
+   3.4,
+   0.22
+  ],
+  [
+   2.509,
+   0.986,
+   1.9,
+   0.16
+  ],
+  [
+   -3.805,
+   2.093,
+   2.7,
+   0.2
+  ],
+  [
+   0.35,
+   -2.25,
+   1.4,
+   0.15
+  ],
+  [
+   -4.3,
+   -6.26,
+   2.3,
+   0.2
+  ],
+  [
+   0.4,
+   -8.28,
+   1.3,
+   0.26
+  ],
+  [
+   2.9,
+   -5.96,
+   1.5,
+   0.17
+  ]
  ],
  "anchors": {
   "eyeL": [
    3.55,
    2.62,
-   6.181
+   6.105
   ],
   "eyeR": [
    -3.55,
    2.62,
-   6.181
+   6.105
   ],
   "noseTip": [
-   0.09,
-   -1.007,
-   8.015
+   0.049,
+   -1.153,
+   8.147
   ],
   "mouth": [
    0,
-   -5.15,
-   7.198
+   -5.782,
+   6.948
   ],
   "chin": [
    0,
    -9.4,
-   3.328
+   2.607
   ],
   "jawHinge": [
    0,
-   -1.2,
-   -3.6
+   -2.6,
+   -5.4
   ]
  }
 }

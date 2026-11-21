@@ -22,11 +22,13 @@ export const SKULL_ASSET_URL: MaskAssetUrl = {
 };
 
 /**
- * Procedural jack-o'-lantern (scripts/build-procedural-pumpkin.mjs), same
- * layout, modelled in canonical face space: parts shell (outer skin),
- * interior (inner wall + the cut faces of the carving), stem; uv.y = rib
- * groove on the shell, 1 on the cut faces of the interior; header.candle:
- * the candle position inside, model cm.
+ * Procedural rotting jack-o'-lantern (scripts/build-procedural-pumpkin.mjs),
+ * same layout, modelled in canonical face space: parts shell (outer skin),
+ * interior (inner wall + the cut faces of the carving), jaw (the wall below
+ * the split line, rotating about anchors.jawHinge), stem, pulp (strands),
+ * seeds; uv.y = wall coordinate on shell / interior / jaw (skin 0..0.5, cut
+ * faces 0.5..1, inner wall 1), jaw weight on pulp / seeds; header.candle:
+ * the candle position inside, header.drips: wet streaks on the skin (model cm).
  */
 export const PUMPKIN_ASSET_URL: MaskAssetUrl = {
   header: '/models/pumpkin.json',
@@ -89,6 +91,8 @@ export type MaskPartName =
   | 'shell'
   | 'interior'
   | 'stem'
+  | 'pulp'
+  | 'seeds'
   | 'leather'
   | 'metal'
   | 'glass'
@@ -121,6 +125,10 @@ export interface MaskAssetHeader {
   spine?: { top: [number, number, number]; bottom: [number, number, number] };
   /** Pumpkin: candle position inside the hollow, model cm. */
   candle?: [number, number, number];
+  /** Pumpkin: wet drips on the front skin, [x, top y, length, half width] model cm. */
+  drips?: [number, number, number, number][];
+  /** Pumpkin: the jaw split plane behind the face (model z). */
+  jaw?: { back: number };
   /** Mummy: per-vertex landmark binding (Uint16 joints x4, Unorm16 weights x4). */
   binding?: { joints: Range; weights: Range };
   /** Mummy: rest landmarks, 468 * 3 model cm (mirrored canonical). */
