@@ -126,6 +126,19 @@ float opening(vec3 p, out int kind) {
   return p.z > 1.0 ? best : 0.0;
 }
 
+// Patches where the linen has rotted away entirely (rest space, face front): cm inside the nearest (> 0 inside), ragged.
+float rotPatch(vec3 p) {
+  if (p.z < 2.0) return -1e3;
+  float n = 0.45 * (vnoise(p * 1.3 + 5.0) - 0.5) + 0.18 * (vnoise(p * 4.1) - 0.5);
+  float e = -1e3;
+  e = max(e, (1.0 - length((p.xy - vec2(-4.3, 0.1)) / vec2(1.7, 1.25))) * 1.3);
+  e = max(e, (1.0 - length((p.xy - vec2(2.4, 6.4)) / vec2(1.5, 0.9))) * 1.1);
+  e = max(e, (1.0 - length((p.xy - vec2(3.7, -2.4)) / vec2(1.1, 1.4))) * 1.1);
+  e = max(e, (1.0 - length((p.xy - vec2(-1.8, -7.4)) / vec2(1.4, 0.75))) * 0.9);
+  e = max(e, (1.0 - length((p.xy - vec2(-3.0, 9.8)) / vec2(1.0, 0.7))) * 0.8);
+  return e + n;
+}
+
 // Distance (cm, > 0 inside) from q to the edges of strip i: x = side edges
 // (ragged, frayed threads, torn holes), y = arc ends (frayed; 1e3 for full
 // wraps). across = signed distance from the sagged centre plane, ang = angle
@@ -155,7 +168,7 @@ vec2 stripInside(int i, vec3 q, float fine, out float across, out float ang, out
   if (side < 0.0) side = max(side, side + thin * 0.38 * th);
   // torn holes (the flesh or the strip below shows)
   float hn = 0.7 * vnoise(q * 0.6 + vec3(fi * 7.3, fi * 1.9, 3.0)) + 0.3 * vnoise(q * 2.1 + fi);
-  side = min(side, (0.76 - hn) * 5.0);
+  side = min(side, (0.79 - hn) * 5.0);
   if (full) return vec2(side, 1e3);
   // frayed end: a jagged cut (loose threads) over the last ~0.6 cm
   float fray = 0.5 * vnoise(vec3(d * 4.5, fi, 0.0)) + 0.2 * vnoise(vec3(d * 13.0, fi + 3.0, 1.0));
@@ -181,9 +194,9 @@ float speckle(vec3 p, float fine) {
   vec3 f = fract(p / 0.3) - 0.5;
   float h = hash31(c + 17.0);
   vec3 j = vec3(hash31(c + 3.1), hash31(c + 7.7), hash31(c + 1.3)) - 0.5;
-  float rad = mix(0.12, 0.33, hash31(c + 9.9));
-  float dot1 = (1.0 - smoothstep(rad * 0.7, rad, length(f - j * 0.4))) * step(0.5, h);
-  float clump = smoothstep(0.35, 0.75, fbm(p * 0.5 + 4.0));
+  float rad = mix(0.14, 0.38, hash31(c + 9.9));
+  float dot1 = (1.0 - smoothstep(rad * 0.7, rad, length(f - j * 0.4))) * step(0.42, h);
+  float clump = smoothstep(0.25, 0.65, fbm(p * 0.5 + 4.0));
   return mix(0.1 * clump, dot1 * clump, fine);
 }
 
@@ -197,7 +210,8 @@ vec3 linenAlbedo(vec3 p, float across, vec3 qp, float seed, float fine, float wv
   float slub = vnoise(qp * 0.45 + vec3(across * 3.2, seed * 9.0, across * 3.2));
   alb *= 0.90 + 0.14 * slub;
   alb *= 1.0 - 0.12 * fine * wv;
-  alb = mix(alb, DIRT, 0.75 * speckle(p, fine));
+  alb = mix(alb, DIRT, 0.85 * speckle(p, fine));
+  alb *= mix(0.72, 1.02, fbm(p * 0.22 + seed * 0.3));
   return alb;
 }
 
@@ -225,7 +239,7 @@ float shirtAt(vec2 vuv, vec4 keys[CLOTH_REFS], float kw[CLOTH_REFS], float nRefs
 
 // Leathery wrinkle height (cm) of the desiccated flesh.
 float wrinkle(vec3 p) {
-  return 0.07 * ridge(p * vec3(0.9, 2.4, 0.9) + 3.0) + 0.035 * ridge(p * 3.1 + 9.0) + 0.012 * vnoise(p * 9.0);
+  return 0.13 * ridge(p * vec3(0.9, 2.4, 0.9) + 3.0) + 0.06 * ridge(p * 3.1 + 9.0) + 0.02 * vnoise(p * 9.0);
 }
 
 void eyeball(vec3 v) {
@@ -236,7 +250,7 @@ void eyeball(vec3 v) {
   vec3 t1 = normalize(cross(g, vec3(0, 1, 0)));
   vec3 t2 = cross(t1, g);
   float phi = atan(dot(d, t2), dot(d, t1));
-  const float R_IRIS = 0.48, R_PUPIL = 0.11;
+  const float R_IRIS = 0.54, R_PUPIL = 0.11;
   // sclera: sickly yellow-green, bloodshot toward the back, darker where it sinks into the socket
   float vein = smoothstep(0.90, 0.985, ridge(d * 6.0 + 2.0)) + 0.6 * smoothstep(0.92, 0.99, ridge(d * 13.0 + 5.0));
   vec3 alb = SCLERA * (0.92 + 0.12 * vnoise(d * 5.0));
@@ -306,7 +320,7 @@ void main() {
     float across = k * 1.2, along = s * 5.0;
     float wv = 1.0 - max(abs(sin(across * 3.14159 / WEAVE)), abs(sin(along * 3.14159 / WEAVE)));
     vec3 alb = linenAlbedo(p, across, vec3(along, 0.0, 0.0), 30.0 + floor(p.y), fine, wv);
-    alb = mix(alb, STAIN, smoothstep(0.5, 1.0, s) * 0.45);
+    alb = mix(alb, STAIN, smoothstep(0.4, 1.0, s) * 0.6) * 0.88;
     vec3 n = normalize(uFaceNormal * nM);
     float occ = (gl_FrontFacing ? 1.0 : 0.6) * mix(0.45, 1.0, smoothstep(0.0, 0.25, s));
     vec3 col = shade(n, v, alb, occ, 0.8);
@@ -346,11 +360,13 @@ void main() {
   float tAcross = 0.0, tAng = 0.0, tAlong = 0.0;
   vec2 tIn = vec2(0.0);
   float shadow = 1e3; // distance outside the nearest edge of a strip lying on the visible surface
+  float patchE = rotPatch(p);
   if (open < 0.5) {
     for (int i = MAX_STRIPS - 1; i >= 0; i--) {
       if (i >= uStripCount) continue;
       float acr, ang, alo;
       vec2 ins = stripInside(i, q, fine, acr, ang, alo);
+      ins.x = min(ins.x, -patchE);
       if (ins.x >= 0.0 && ins.y >= 0.0) { top = i; tAcross = acr; tAng = ang; tAlong = alo; tIn = ins; break; }
       if (ins.y >= 0.0) shadow = min(shadow, -ins.x);
       else if (ins.x >= 0.0) shadow = min(shadow, -ins.y);
@@ -405,7 +421,8 @@ void main() {
     vec3 gw = vec3(wrinkle(p + vec3(E, 0, 0)), wrinkle(p + vec3(0, E, 0)), wrinkle(p + vec3(0, 0, E))) - w0;
     g += gw / E;
     float crack = smoothstep(0.86, 0.98, ridge(p * vec3(0.9, 2.4, 0.9) + 3.0));
-    alb *= 1.0 - 0.45 * crack;
+    alb *= 1.0 - 0.55 * crack;
+    alb *= 0.8 + 0.35 * smoothstep(0.2, 0.9, ridge(p * 3.1 + 9.0)); // the raised leather catches light, the creases stay dark
     alb = mix(alb, DIRT, 0.4 * speckle(p * 1.3, fine));
     float hollow = clamp((1.0 - ao) * 1.4, 0.0, 1.0);
     alb = mix(alb, HOLLOW, max(hollow, 0.55 * contact));
@@ -430,7 +447,7 @@ void main() {
   vec3 n = normalize(uFaceNormal * perturb(nM, g));
   vec3 col = shade(n, v, alb, occ, sheen);
   // the glowing eye lights its surroundings
-  float glow = exp(-max(eyeD - uEye.w, 0.0) * 1.3) * step(1.0, p.z) * 0.55;
+  float glow = exp(-max(eyeD - uEye.w, 0.0) * 1.1) * step(1.0, p.z) * 0.7;
   col += SCLERA * glow * alb * 1.4 + SCLERA * glow * 0.05;
   col *= 1.0 - 0.4 * collarShadow;
   // The lip side is 0 / 1 around the mouth: values in between mean a triangle spanning the lip line (stretched open).

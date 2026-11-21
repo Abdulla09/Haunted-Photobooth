@@ -27,9 +27,13 @@ const MAX_STRIPS = 32;
  * landmark offsets, so the bandaged face follows the jaw, mouth and brows
  * while the cranium follows the face matrix. The bandage strips are a strip
  * field in the fragment shader (mummyMath.ts buildStrips, mummy.frag.glsl):
- * soft realistic linen shading (raised strips with contact shadows, creases,
- * weave, stains), deep eye slits and a mouth gap that opens with the lips; the
- * neck tucks under the clothing the camera shows (skin_cloth.glsl test). One draw per part (wrap, loose ends) into a 4x
+ * torn, slack strips at many angles with gaps, holes and rotted-away patches
+ * showing the decayed flesh layer of the same surface (carved sunken cheeks,
+ * collapsed nasal cavity, a slit eye, an always-open mouth). Rigid parts
+ * bound to landmarks: the glowing eyeball (wearer's left eye) and the rotten
+ * upper / lower teeth (the lower row follows the jaw); torn flaps lift off
+ * the outline, rigid with the head. The neck tucks under the clothing the
+ * camera shows (skin_cloth.glsl test). One draw per part (wrap, loose, eye, teeth) into a 4x
  * MSAA layer with depth. Hair / ear / neck hiding is ComicFigurePass's
  * shared head zone. Draws nothing until the asset has loaded.
  */

@@ -4,7 +4,9 @@
 // surface pushed out by FACE_OFFSET (the face mesh is Apache-2.0 MediaPipe
 // data read from the face landmarker bundle we ship, see NOTICE and
 // scripts/lib/canonical-face.mjs), polygonized with our surface-nets mesher
-// (scripts/lib/sdf-mesh.mjs), plus one short loose bandage end at the temple. The
+// (scripts/lib/sdf-mesh.mjs), with the decay carved in (gaping mouth, collapsed nose,
+// slit eye, glowing-eye socket, sunken cheeks), plus torn strip flaps lifting off the
+// outline, a bulging eyeball and long rotten teeth (upper / lower rows bound to the lips). The
 // bandage strips themselves are drawn procedurally in the shader
 // (src/passes/mummyMath.ts, src/shaders/mummy.frag.glsl).
 //
@@ -23,9 +25,10 @@
 // square distance weights, fading to 0 away from the face) so the front
 // follows the live face per frame; vertices above / below the lip line only
 // bind to landmarks on the same side, so the mouth opens.
-// Parts: wrap (the head and neck), loose (the short hanging end).
+// Parts: wrap (the head and neck), loose (torn flaps), eye, teethUpper, teethLower.
 // UV channel: wrap: u = ambient openness, v = lip side (1 above the mouth
-// line, 0 below, 0.5 elsewhere); loose: u = across the ribbon 0..1, v = along 0..1.
+// line, 0 below, 0.5 elsewhere); loose: u = across the ribbon 0..1, v = along 0..1;
+// eye: (longitude, latitude); teeth: (tooth seed, root 0 .. tip 1).
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadCanonicalFace } from './lib/canonical-face.mjs';
