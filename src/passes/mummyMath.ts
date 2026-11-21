@@ -30,13 +30,28 @@ export interface Strip {
   /** Arc start and end, radians (a1 - a0 >= 2 pi: a full wrap). */
   a0: number;
   a1: number;
+  /** Slack: the centre line sags this far along n (cm) in the middle of the arc (full wraps: toward the front). */
+  sag: number;
+  /** Width lost toward the face front, 0..1 (gaps between the strips there). */
+  narrow: number;
 }
 
-/** Front-of-face band edges (rest y at the face front, cm): the eye slit and the mouth slit between them. */
-export const EYE_SLIT: readonly [number, number] = [2.4, 2.95];
-export const MOUTH_SLIT: readonly [number, number] = [-4.45, -4.1];
-/** Mouth slit half-width at rest, cm. */
-export const MOUTH_HALF_W = 2.0;
+/*
+ * Decay features (rest model cm, mirrored canonical space: the wearer's left
+ * eye is at -x). The builder carves them into the wrap mesh
+ * (scripts/build-procedural-mummy.mjs FEATURES, stored in the header); the
+ * shader shades them.
+ */
+/** The glowing eyeball: centre xyz, radius; socket carve radius; gaze (model, unit-ish). */
+export const GLOW_EYE = { centre: [-3.15, 2.62, 3.85] as V3, radius: 1.5, socket: 2.0, gaze: [0.04, -0.03, 1] as V3 };
+/** The other eye: a dark slit (ellipsoid centre, radii). */
+export const SLIT_EYE = { centre: [3.15, 2.62, 4.3] as V3, radii: [1.45, 0.3, 1.1] as V3 };
+/** The always-open mouth cavity (ellipsoid centre, radii). */
+export const MOUTH = { centre: [0, -4.3, 4.5] as V3, radii: [2.3, 1.3, 2.5] as V3 };
+/** The collapsed nasal cavity: two ellipsoids at centre.x -/+ spread. */
+export const NOSE = { centre: [0, -1.35, 6.3] as V3, radii: [0.55, 1.1, 1.4] as V3, spread: 0.3 };
+/** The lip line (rest y): the binding splits there, the lower part follows the jaw. */
+export const MOUTH_Y = -4.28;
 /**
  * Neck tuck (rest model y, cm): below .x the neck wrap starts to vanish where
  * the camera shows clothing in front of it, fully below .y; .z .. .w: the
@@ -47,83 +62,144 @@ export const NECK_TUCK: readonly [number, number, number, number] = [-10.6, -12.
 export const NECK_TILT = 0.28;
 
 const TAU = Math.PI * 2;
+const DEG = Math.PI / 180;
 const norm3 = (v: V3): V3 => {
   const l = Math.hypot(v[0], v[1], v[2]);
   return [v[0] / l, v[1] / l, v[2] / l];
 };
 const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const dot3 = (a: V3, b: V3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const sub3 = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 
-/** A reference direction perpendicular to n. */
-function perp(n: V3): V3 {
-  const a: V3 = Math.abs(n[1]) < 0.9 ? [0, 1, 0] : [0, 0, 1];
-  return norm3(cross(a, n));
+/** The arc reference direction: +z (the face front) projected into the strip plane (+y when n is along z). */
+function frontRef(n: V3): V3 {
+  const a: V3 = Math.abs(n[2]) < 0.95 ? [0, 0, 1] : [0, 1, 0];
+  const k = dot3(a, n);
+  return norm3([a[0] - n[0] * k, a[1] - n[1] * k, a[2] - n[2] * k]);
 }
 
-/** Horizontal band covering rest y lo..hi through the head centre axis, tilted about x / z. */
-function band(lo: number, hi: number, tiltX = 0, tiltZ = 0): Strip {
+/** Full wrap covering rest y lo..hi through the head centre axis, tilted about x / z. */
+function band(lo: number, hi: number, tiltX = 0, tiltZ = 0, narrow = 0, sag = 0): Strip {
   const n = norm3([-Math.sin(tiltZ), Math.cos(tiltX) * Math.cos(tiltZ), Math.sin(tiltX)]);
-  const mid: V3 = [0, (lo + hi) / 2, STRIP_CENTER[2]];
-  const q: V3 = [mid[0] - STRIP_CENTER[0], mid[1] - STRIP_CENTER[1], mid[2] - STRIP_CENTER[2]];
-  return { n, o: dot3(q, n), w: (hi - lo) * n[1], u: perp(n), a0: -Math.PI, a1: Math.PI };
+  const q: V3 = [0, (lo + hi) / 2 - STRIP_CENTER[1], 0];
+  return { n, o: dot3(q, n), w: (hi - lo) * n[1], u: frontRef(n), a0: -Math.PI, a1: Math.PI, sag, narrow };
 }
 
-/** Signed distance from the strip's centre plane, cm. */
+/** Partial wrap centred at the back (angle pi from the front), leaving `open` radians at the front. */
+function backBand(lo: number, hi: number, open: number, tiltX = 0): Strip {
+  const s = band(lo, hi, tiltX);
+  return { ...s, a0: open / 2, a1: TAU - open / 2 };
+}
+
+/**
+ * A strip crossing the face through rest point p, running at `deg` degrees
+ * in the face plane (0 = horizontal, + = rising toward +x), `span` radians of
+ * arc centred on p's direction (+ shift), tipped `tip` radians so its plane is
+ * not through the view axis.
+ */
+function across(p: V3, deg: number, w: number, span: number, sag = 0, tip = 0, shift = 0): Strip {
+  const d: V3 = [Math.cos(deg * DEG), Math.sin(deg * DEG), 0];
+  let n = norm3(cross(d, [0, 0, 1]));
+  n = norm3([n[0], n[1], n[2] + Math.tan(tip)]);
+  const u0 = frontRef(n);
+  const q = sub3(p, STRIP_CENTER);
+  const v = cross(n, u0);
+  const ap = Math.atan2(dot3(q, v), dot3(q, u0)) + shift;
+  return { n, o: dot3(q, n), w, u: u0, a0: ap - span / 2, a1: ap + span / 2, sag, narrow: 0 };
+}
+
+interface StripLocal {
+  q: V3;
+  /** Signed distance from the (sagged) centre plane, cm. */
+  across: number;
+  /** Angle from a0. */
+  ang: number;
+  /** In-plane direction's z (1 = facing the front). */
+  front: number;
+}
+
+function local(s: Strip, p: V3): StripLocal {
+  const q = sub3(p, STRIP_CENTER);
+  const v = cross(s.n, s.u);
+  const a = Math.atan2(dot3(q, v), dot3(q, s.u));
+  const ang = (((a - s.a0) % TAU) + TAU) % TAU;
+  const k = dot3(q, s.n);
+  const qp: V3 = [q[0] - s.n[0] * k, q[1] - s.n[1] * k, q[2] - s.n[2] * k];
+  const front = qp[2] / Math.max(Math.hypot(qp[0], qp[1], qp[2]), 1e-6);
+  const full = s.a1 - s.a0 >= TAU - 1e-3;
+  const sagF = full ? 0.5 + 0.5 * front : Math.sin(Math.PI * Math.min(Math.max(ang / (s.a1 - s.a0), 0), 1));
+  return { q, across: k - s.o - s.sag * sagF, ang, front };
+}
+
+const smooth = (a: number, b: number, x: number): number => {
+  const t = Math.min(Math.max((x - a) / (b - a), 0), 1);
+  return t * t * (3 - 2 * t);
+};
+
+/** Half-width of strip s where its in-plane direction has z = front (the shader's formula, before the ragged edge). */
+export function stripHalfWidth(s: Strip, front: number): number {
+  return 0.5 * s.w * (1 - s.narrow * smooth(0.3, 0.9, front));
+}
+
+/** Signed distance from the strip's (sagged) centre plane, cm. */
 export function stripAcross(s: Strip, p: V3): number {
-  const q: V3 = [p[0] - STRIP_CENTER[0], p[1] - STRIP_CENTER[1], p[2] - STRIP_CENTER[2]];
-  return dot3(q, s.n) - s.o;
+  return local(s, p).across;
 }
 
 /** Angle of p around the strip axis, in [a0, a0 + 2 pi). */
 export function stripAngle(s: Strip, p: V3): number {
-  const q: V3 = [p[0] - STRIP_CENTER[0], p[1] - STRIP_CENTER[1], p[2] - STRIP_CENTER[2]];
-  const v = cross(s.n, s.u);
-  const a = Math.atan2(dot3(q, v), dot3(q, s.u));
-  return s.a0 + ((((a - s.a0) % TAU) + TAU) % TAU);
+  return s.a0 + local(s, p).ang;
 }
 
 export function stripCovers(s: Strip, p: V3): boolean {
-  if (Math.abs(stripAcross(s, p)) > s.w / 2) return false;
-  return s.a1 - s.a0 >= TAU || stripAngle(s, p) <= s.a1;
+  const l = local(s, p);
+  if (Math.abs(l.across) > stripHalfWidth(s, l.front)) return false;
+  return s.a1 - s.a0 >= TAU - 1e-3 || l.ang <= s.a1 - s.a0;
 }
 
-/** Index of the topmost strip covering p, or -1. */
+/** Index of the topmost strip covering p, or -1 (the decayed flesh shows). */
 export function topStrip(strips: readonly Strip[], p: V3): number {
   for (let i = strips.length - 1; i >= 0; i--) if (stripCovers(strips[i], p)) return i;
   return -1;
 }
 
-/** Face-front points the diagonal strips must leave open (the eye and mouth slits). */
+/** Face-front points no strip covers: the glowing eye, the mouth, the nasal cavity, the inner end of the slit eye. */
 export const KEEP_OPEN: readonly V3[] = [
-  ...[1.2, 2.2, 3.2, 4.2, 5.0].flatMap((x): V3[] => [[x, 2.65, 4.2], [-x, 2.65, 4.2]]),
-  ...[-2.6, -1.3, 0, 1.3, 2.6].map((x): V3 => [x, -4.28, 5.6]),
+  [GLOW_EYE.centre[0], GLOW_EYE.centre[1], 5.0],
+  [GLOW_EYE.centre[0] - 0.8, GLOW_EYE.centre[1] + 0.3, 4.6],
+  [0, MOUTH.centre[1], 6.0],
+  [-1.2, MOUTH.centre[1], 5.8],
+  [1.2, MOUTH.centre[1], 5.8],
+  [0, NOSE.centre[1], 6.5],
+  [SLIT_EYE.centre[0] - 0.9, SLIT_EYE.centre[1] + 0.1, 4.4],
 ];
+/** A face-front point the slack strip covers: the outer half of the slit eye. */
+export const SLIT_COVERED: V3 = [SLIT_EYE.centre[0] + 0.8, SLIT_EYE.centre[1], 4.2];
 
-export const DIAGONAL_COUNT = 9;
+export const BACK_DIAGONALS = 5;
 
 /**
- * The strip list, deterministic for a seed: a filler band behind each slit
- * (lowest), the horizontal base wraps in a shuffled order (so neighbouring
- * edges overlap either way), then DIAGONAL_COUNT diagonal / partial strips on
- * top that keep the eye and mouth slits open.
+ * The strip list, deterministic for a seed (bottom first): full base wraps
+ * around the head and spiralling down the neck, narrowing at the front so the
+ * decayed flesh shows between them; partial bands behind the eyes and mouth;
+ * hand-placed strips crossing the face at many angles (one slack strip over
+ * the slit eye); a few random diagonals over the back. Strips later in the
+ * list lie on top.
  */
 export function buildStrips(seed = 0x4d554d59): Strip[] {
   const rnd = mulberry32(seed);
   const r = (a: number, b: number): number => a + (b - a) * rnd();
-  const fillers = [band(EYE_SLIT[0] - 0.3, EYE_SLIT[1] + 0.3), band(MOUTH_SLIT[0] - 0.3, MOUTH_SLIT[1] + 0.3)];
-  // Base wraps: edges exactly on the slits at the front (flat there), tilted elsewhere.
-  // Tilts stay small (an edge moves ~8 sin(tilt) cm at the back / sides); neighbours overlap ~0.7 cm.
-  const tilt = (): number => r(-0.04, 0.04);
-  // The neck bands are parallel diagonals (a spiral wrap), each ~3.8 cm wide, overlapping ~0.8 cm.
-  const neck = (lo: number, hi: number): Strip => band(lo, hi, tilt(), NECK_TILT + tilt() * 0.5);
+  const tilt = (): number => r(-0.05, 0.05);
+  const neck = (lo: number, hi: number): Strip => band(lo, hi, tilt(), NECK_TILT + tilt() * 0.5, 0.1);
   const base: Strip[] = [
-    band(EYE_SLIT[1], 6.4),
-    band(5.7, 9.4, tilt(), tilt()),
-    band(8.7, 12.3, tilt(), tilt()),
-    band(11.5, 16.5, tilt()),
-    band(-0.7, EYE_SLIT[0]),
-    band(MOUTH_SLIT[1], -0.3),
-    band(-8.0, MOUTH_SLIT[0]),
+    band(11.0, 16.8, tilt(), tilt()),
+    band(7.2, 11.6, tilt(), tilt(), 0.4, -0.2),
+    band(4.1, 7.9, tilt(), tilt(), 0.5, -0.15),
+    backBand(1.2, 4.6, 1.5, tilt()),
+    band(-1.2, 1.6, tilt(), tilt(), 0.55),
+    band(-3.7, -0.9, tilt(), tilt() + 0.06, 0.72, -0.2),
+    backBand(-5.6, -3.0, 1.35),
+    band(-8.4, -5.0, tilt(), tilt(), 0.45),
     neck(-11.0, -5.8),
     neck(-14.3, -10.2),
     neck(-17.6, -13.5),
@@ -133,26 +209,37 @@ export function buildStrips(seed = 0x4d554d59): Strip[] {
     const j = Math.floor(rnd() * (i + 1));
     [base[i], base[j]] = [base[j], base[i]];
   }
-  const diag: Strip[] = [];
-  for (let tries = 0; diag.length < DIAGONAL_COUNT && tries < 2000; tries++) {
+  const back: Strip[] = [];
+  for (let tries = 0; back.length < BACK_DIAGONALS && tries < 2000; tries++) {
     const ny = r(0.35, 0.85) * (rnd() < 0.5 ? -1 : 1);
-    const az = r(0, TAU);
+    const az = r(Math.PI * 0.6, Math.PI * 1.4); // normals pointing to the back / sides: the strip crosses the back
     const h = Math.sqrt(1 - ny * ny);
-    const n = norm3([h * Math.cos(az), ny, h * Math.sin(az)]);
-    const u = perp(n);
-    const full = rnd() < 0.3;
-    const a0 = r(-Math.PI, Math.PI);
-    const s: Strip = { n, o: r(-4.5, 4.5), w: r(3.4, 4.4), u, a0, a1: full ? a0 + TAU : a0 + r(2.6, 5.2) };
+    const n = norm3([h * Math.sin(az), ny, h * Math.cos(az)]);
+    const s: Strip = { n, o: r(-3.5, 3.5), w: r(3.0, 4.2), u: frontRef(n), a0: 0, a1: 0, sag: r(-0.3, 0.3), narrow: 0 };
+    const a = r(-Math.PI, Math.PI);
+    s.a0 = a;
+    s.a1 = a + r(2.4, 4.6);
     if (KEEP_OPEN.some((p) => stripCovers(s, p))) continue;
-    diag.push(s);
+    back.push(s);
   }
-  return [...fillers, ...base, ...diag];
+  const face: Strip[] = [
+    across([-2.0, 9.6, 5.0], 12, 2.8, 2.5, 0.2),
+    across([1.4, 6.6, 6.0], -34, 2.5, 2.3, 0, 0.1),
+    across([0.8, 0.9, 7.0], -52, 2.5, 1.9, -0.25, -0.05),
+    across([-4.7, -5.0, 3.8], 66, 2.3, 1.0, 0.3),
+    across([4.7, -4.6, 3.6], -72, 2.1, 1.5, -0.2),
+    across([0, -7.2, 5.0], 18, 2.5, 2.3, 0.15),
+    across([0.3, -2.75, 6.4], -6, 1.4, 0.9, -0.1),
+    // the slack strip over the slit eye: rising toward the outside, drooping in the middle
+    across([4.2, 2.3, 4.2], 27, 2.2, 0.8, 0.4),
+  ];
+  return [...base, ...back, ...face];
 }
 
-/** Packs strips for the shader: per strip vec4 (n, o), vec4 (u, w), vec4 (a0, a1, 0, 0). */
+/** Packs strips for the shader: per strip vec4 (n, o), vec4 (u, w), vec4 (a0, a1, sag, narrow). */
 export function packStrips(strips: readonly Strip[], out = new Float32Array(strips.length * 12)): Float32Array {
   strips.forEach((s, i) => {
-    out.set([s.n[0], s.n[1], s.n[2], s.o, s.u[0], s.u[1], s.u[2], s.w, s.a0, s.a1, 0, 0], i * 12);
+    out.set([s.n[0], s.n[1], s.n[2], s.o, s.u[0], s.u[1], s.u[2], s.w, s.a0, s.a1, s.sag, s.narrow], i * 12);
   });
   return out;
 }

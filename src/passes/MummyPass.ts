@@ -10,12 +10,12 @@ import { clothSamplePoints, NO_CLOTH_POINTS } from './clothTone.ts';
 import { headZone } from './headZone.ts';
 import { FACE_FAR, FACE_FOVY_RAD, FACE_NEAR, normalMat3, perspectiveMat4 } from './faceProjection.ts';
 import { loadMaskAsset, MUMMY_ASSET_URL, parseMummyBinding, type MaskAsset, type MaskPart } from './maskAsset.ts';
-import { buildStrips, EYE_SLIT, liveDeltas, MOUTH_HALF_W, MOUTH_SLIT, MUMMY_LANDMARKS, NECK_TUCK, packStrips, STRIP_CENTER } from './mummyMath.ts';
+import { buildStrips, GLOW_EYE, liveDeltas, MOUTH, MOUTH_Y, MUMMY_LANDMARKS, NECK_TUCK, NOSE, packStrips, SLIT_EYE, STRIP_CENTER } from './mummyMath.ts';
 import type { FrameState, RenderPass } from './Pass.ts';
 import { LIGHT_DIR } from './SkullPass.ts';
 
-const PART_ID: Partial<Record<MaskPart['name'], number>> = { wrap: 0, loose: 1 };
-const MAX_STRIPS = 24;
+const PART_ID: Partial<Record<MaskPart['name'], number>> = { wrap: 0, loose: 1, eye: 2, teethUpper: 3, teethLower: 3 };
+const MAX_STRIPS = 32;
 
 /**
  * The procedural mummy head wrap (public/models/mummy.*,
@@ -150,9 +150,15 @@ export class MummyPass implements RenderPass {
     p.setFloat('uStripCenter', STRIP_CENTER);
     p.setInt('uStripCount', this.stripCount);
     gl.uniform4fv(p.loc('uStrip'), this.strips);
-    p.setFloat('uEyeSlit', EYE_SLIT);
-    p.setFloat('uMouthSlit', MOUTH_SLIT);
-    p.setFloat('uMouthHalfW', MOUTH_HALF_W);
+    p.setFloat('uEye', [...GLOW_EYE.centre, GLOW_EYE.radius]);
+    p.setFloat('uGaze', [...GLOW_EYE.gaze, GLOW_EYE.socket]);
+    p.setFloat('uSlitC', SLIT_EYE.centre);
+    p.setFloat('uSlitR', SLIT_EYE.radii);
+    p.setFloat('uMouthC', MOUTH.centre);
+    p.setFloat('uMouthR', MOUTH.radii);
+    p.setFloat('uNoseC', [...NOSE.centre, NOSE.spread]);
+    p.setFloat('uNoseR', NOSE.radii);
+    p.setFloat('uMouthY', MOUTH_Y);
     p.setFloat('uNeckTuck', NECK_TUCK);
     p.setFloat('uViewport', [w, h]);
     p.setInt('uOccluder', frame.hasSegmenter ? 1 : 0);

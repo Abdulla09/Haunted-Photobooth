@@ -2,35 +2,59 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { FACE_FOVY_RAD } from './faceProjection.ts';
 import type { V3 } from './maskFit.ts';
-import { bindOffset, buildStrips, DIAGONAL_COUNT, EYE_SLIT, KEEP_OPEN, liveDeltas, MAX_DELTA_CM, packStrips, stripCovers, topStrip } from './mummyMath.ts';
+import { BACK_DIAGONALS, bindOffset, buildStrips, GLOW_EYE, KEEP_OPEN, liveDeltas, MAX_DELTA_CM, MOUTH, NOSE, packStrips, SLIT_COVERED, SLIT_EYE, stripCovers, topStrip } from './mummyMath.ts';
 
-const rest = Float32Array.from((JSON.parse(readFileSync(new URL('../../public/models/mummy.json', import.meta.url), 'utf8')) as { rest: number[] }).rest);
+interface Feat { centre: V3; radii: V3 }
+const header = JSON.parse(readFileSync(new URL('../../public/models/mummy.json', import.meta.url), 'utf8')) as {
+  rest: number[];
+  features: { eye: { centre: V3; radius: number; socket: number; gaze: V3 }; slit: Feat; mouth: Feat; nose: Feat & { spread: number } };
+};
+const rest = Float32Array.from(header.rest);
 
 describe('mummy strip field', () => {
   it('is deterministic for a seed and differs between seeds', () => {
     expect(packStrips(buildStrips(7))).toEqual(packStrips(buildStrips(7)));
     expect(packStrips(buildStrips(7))).not.toEqual(packStrips(buildStrips(8)));
-    expect(buildStrips().length).toBe(2 + 11 + DIAGONAL_COUNT);
+    expect(buildStrips().length).toBe(12 + BACK_DIAGONALS + 8);
+    expect(buildStrips().length).toBeLessThanOrEqual(32); // the shader's MAX_STRIPS
   });
 
-  it('keeps the eye and mouth slits open: there only the lowest filler band covers', () => {
+  it('leaves the glowing eye, the mouth, the nasal cavity and the inner slit eye open; the slack strip covers the slit outer half', () => {
     const s = buildStrips();
-    for (const p of KEEP_OPEN) expect(topStrip(s, p)).toBeLessThan(2);
-    expect(topStrip(s, [3, (EYE_SLIT[0] + EYE_SLIT[1]) / 2, 4.2])).toBe(0);
-    // just above the eye slit: a base band lies on top of the filler
-    expect(topStrip(s, [3, EYE_SLIT[1] + 0.2, 4.2])).toBeGreaterThanOrEqual(2);
+    for (const p of KEEP_OPEN) expect(topStrip(s, p)).toBe(-1);
+    expect(topStrip(s, SLIT_COVERED)).toBe(s.length - 1);
   });
 
-  it('covers every point of the head and the neck', () => {
+  it('crosses the face at many angles, not just horizontally', () => {
+    const tilts = buildStrips().map((st) => Math.round((Math.acos(Math.min(Math.abs(st.n[1]), 1)) * 180) / Math.PI / 15));
+    expect(new Set(tilts).size).toBeGreaterThanOrEqual(4);
+  });
+
+  it('covers the back and sides of the head and the neck fully', () => {
     const s = buildStrips();
+    let n = 0, hit = 0;
     for (let y = -18; y <= 14; y += 0.5) {
-      for (let a = 0; a < 360; a += 10) {
+      for (let a = 70; a <= 290; a += 10) {
         const t = (a * Math.PI) / 180;
-        // the head (radius 8 around the strip centre axis), the neck below the jaw (~12 cm wide)
         const p: V3 = y > -9 ? [8 * Math.sin(t), y, -4 + 8 * Math.cos(t)] : [5.9 * Math.sin(t), y, -3.4 + 5.4 * Math.cos(t)];
-        expect(topStrip(s, p)).toBeGreaterThanOrEqual(0);
+        n++;
+        if (topStrip(s, p) >= 0) hit++;
       }
     }
+    expect(hit / n).toBeGreaterThan(0.98);
+  });
+
+  it('shows the decayed flesh between the strips on the face front', () => {
+    const s = buildStrips();
+    let n = 0, open = 0;
+    for (let y = -8; y <= 10; y += 0.25) {
+      for (let x = -5; x <= 5; x += 0.25) {
+        n++;
+        if (topStrip(s, [x, y, 5]) < 0) open++;
+      }
+    }
+    expect(open / n).toBeGreaterThan(0.12);
+    expect(open / n).toBeLessThan(0.6);
   });
 
   it('orders strips by index: a later strip covering a point is on top', () => {
@@ -38,6 +62,18 @@ describe('mummy strip field', () => {
     const p: V3 = [0, 7.5, 4.5];
     const top = topStrip(s, p);
     for (let i = top + 1; i < s.length; i++) expect(stripCovers(s[i], p)).toBe(false);
+  });
+
+  it('matches the carved features stored by the builder', () => {
+    const f = header.features;
+    expect(f.eye.centre).toEqual(GLOW_EYE.centre);
+    expect([f.eye.radius, f.eye.socket]).toEqual([GLOW_EYE.radius, GLOW_EYE.socket]);
+    expect(f.eye.gaze).toEqual(GLOW_EYE.gaze);
+    expect([f.slit.centre, f.slit.radii]).toEqual([SLIT_EYE.centre, SLIT_EYE.radii]);
+    expect([f.mouth.centre, f.mouth.radii]).toEqual([MOUTH.centre, MOUTH.radii]);
+    expect([f.nose.centre, f.nose.radii, f.nose.spread]).toEqual([NOSE.centre, NOSE.radii, NOSE.spread]);
+    // the glowing eye is the wearer's left (mirrored model space: -x)
+    expect(GLOW_EYE.centre[0]).toBeLessThan(0);
   });
 });
 

@@ -79,7 +79,8 @@ export type MaskPartName =
   | 'metal'
   | 'glass'
   | 'wrap'
-  | 'loose';
+  | 'loose'
+  | 'eye';
 
 export interface MaskPart {
   name: MaskPartName;
