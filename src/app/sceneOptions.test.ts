@@ -4,7 +4,7 @@ import { BACKGROUND_IDS, cycleId, isBackgroundId, isMaskId, MASK_IDS } from './s
 
 describe('scene options', () => {
   it('B cycles the backgrounds in picker order, plain room last, then wraps', () => {
-    expect(BACKGROUND_IDS).toEqual(['sunburst', 'moonlit', 'graveyard', 'hellfire', 'cursedTv', 'plainRoom']);
+    expect(BACKGROUND_IDS).toEqual(['sunburst', 'moonlit', 'graveyard', 'hellfire', 'cursedTv', 'bloodRed', 'plainRoom']);
     const seen: string[] = [];
     let id: (typeof BACKGROUND_IDS)[number] = 'plainRoom';
     for (let i = 0; i < BACKGROUND_IDS.length + 1; i++) {

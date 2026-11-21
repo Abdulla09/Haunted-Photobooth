@@ -51,6 +51,12 @@ export const BACKGROUND_ICONS: Record<BackgroundId, string> = {
       '<path class="pk-s" d="M32 24 L24 13 M32 24 L40 13 M20 32 H36 M20 39 H31"/>' +
       '<circle class="pk-f" cx="44" cy="36" r="2"/>',
   ),
+  bloodRed: svg(
+    '<circle cx="32" cy="32" r="22" fill="#D80F1A"/>' +
+      '<circle cx="30" cy="24" r="4.6" fill="#070507"/>' +
+      '<path d="M21 51 C21 41 23 33 29 30.5 C35 30 38 33 40 37 L46 33.5 L47.5 35.5 L41 40.5 C42 44 42 48 41.5 52 Z" fill="#070507"/>' +
+      '<path d="M46.5 34 L53 25.5 L48.4 36 Z" fill="#070507"/>',
+  ),
   plainRoom: svg(
     '<rect class="pk-s" x="17" y="14" width="30" height="36" rx="2"/>' + '<path class="pk-s" d="M32 14 V50 M17 32 H47"/>',
   ),

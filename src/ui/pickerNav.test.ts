@@ -33,6 +33,7 @@ describe('picker options', () => {
       'graveyard',
       'hellfire',
       'cursedTv',
+      'bloodRed',
       'plainRoom',
     ]);
     expect(MASK_OPTIONS.map((o) => o.id)).toEqual(['skull', 'pumpkin', 'plague', 'mummy']);

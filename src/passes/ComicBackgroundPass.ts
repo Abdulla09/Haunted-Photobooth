@@ -14,6 +14,8 @@ import moonlitFrag from '../shaders/bg_moonlit.frag.glsl?raw';
 import graveyardFrag from '../shaders/bg_graveyard.frag.glsl?raw';
 import hellfireFrag from '../shaders/bg_hellfire.frag.glsl?raw';
 import cursedTvFrag from '../shaders/bg_cursedtv.frag.glsl?raw';
+import bloodRedFrag from '../shaders/bg_bloodred.frag.glsl?raw';
+import { BLOOD_CENTRE, BLOOD_EDGE, GRAIN_BOTTOM, GRAIN_TOP, grainSeed } from './bloodRedScene.ts';
 import { burstCenterUv, halftoneCellPx, SUNBURST_RAYS } from './comicMath.ts';
 import { glitchStripes, MAX_GLITCH_STRIPES, tvFrameFh } from './cursedTvScene.ts';
 import { emberUniforms, MAX_EMBERS } from './hellfireScene.ts';
@@ -39,10 +41,11 @@ const STONE_SEED = 7;
  * - 'sunburst': the mirrored camera colour at 1/4 res (only for faint room
  *   shapes; none where the person mask is), then comic_bg.frag.glsl (yellow
  *   radial field, sunburst centred behind the head, bold orange halftone);
- * - 'moonlit' / 'graveyard' / 'hellfire' / 'cursedTv': bg_moonlit /
- *   bg_graveyard / bg_hellfire / bg_cursedtv.frag.glsl, fully procedural
- *   (no room), the moon / glow / halo behind the head and the scenery framed
- *   by the portal box (nightScene.ts, hellfireScene.ts, cursedTvScene.ts).
+ * - 'moonlit' / 'graveyard' / 'hellfire' / 'cursedTv' / 'bloodRed': bg_moonlit /
+ *   bg_graveyard / bg_hellfire / bg_cursedtv / bg_bloodred.frag.glsl, fully
+ *   procedural (no room), the moon / glow / halo behind the head and the scenery
+ *   framed by the portal box (nightScene.ts, hellfireScene.ts, cursedTvScene.ts);
+ *   Blood red is a flat grainy red field (bloodRedScene.ts).
  * Opaque output.
  */
 export class ComicBackgroundPass implements RenderPass {
@@ -78,6 +81,7 @@ export class ComicBackgroundPass implements RenderPass {
       graveyard: make(graveyardFrag, 'bg_graveyard'),
       hellfire: make(hellfireFrag, 'bg_hellfire'),
       cursedTv: make(cursedTvFrag, 'bg_cursedtv'),
+      bloodRed: make(bloodRedFrag, 'bg_bloodred'),
     };
     this.feed = new Program(gl, vert, feedFrag, 'feed');
     this.quad = new Quad(gl);
@@ -111,6 +115,7 @@ export class ComicBackgroundPass implements RenderPass {
       case 'graveyard':
       case 'hellfire':
       case 'cursedTv':
+      case 'bloodRed':
         this.drawNight(frame, target, frame.background);
         return;
       default:
@@ -161,7 +166,7 @@ export class ComicBackgroundPass implements RenderPass {
     this.center[1] += (ty - this.center[1]) * CENTER_EASE;
   }
 
-  /** Moonlit night / Graveyard fog / Hellfire / Cursed TV: one procedural full-screen draw. */
+  /** Moonlit night / Graveyard fog / Hellfire / Cursed TV / Blood red: one procedural full-screen draw. */
   private drawNight(frame: FrameState, target: Target | null, id: ProceduralBg): void {
     const gl = this.ctx.gl;
     const { w, h } = frame.size;
@@ -204,6 +209,12 @@ export class ComicBackgroundPass implements RenderPass {
         gl.uniform4fv(p.loc('uGlitch'), glitchStripes(frame.twos, this.glitch));
         break;
       }
+      case 'bloodRed':
+        p.setFloat('uCentre', BLOOD_CENTRE);
+        p.setFloat('uEdge', BLOOD_EDGE);
+        p.setFloat('uGrain', [GRAIN_TOP, GRAIN_BOTTOM]);
+        p.setFloat('uGrainSeed', grainSeed(frame.twos));
+        break;
       default:
         assertNever(id);
     }
@@ -224,7 +235,7 @@ export class ComicBackgroundPass implements RenderPass {
   }
 }
 /** Backgrounds drawn by one procedural full-screen shader. */
-type ProceduralBg = 'moonlit' | 'graveyard' | 'hellfire' | 'cursedTv';
+type ProceduralBg = 'moonlit' | 'graveyard' | 'hellfire' | 'cursedTv' | 'bloodRed';
 
 function assertNever(x: never): never {
   throw new Error(`comic-background: unknown background ${String(x)}`);

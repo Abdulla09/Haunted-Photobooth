@@ -11,6 +11,7 @@ export const BACKGROUND_LABELS: Record<BackgroundId, string> = {
   graveyard: 'Graveyard fog',
   hellfire: 'Hellfire',
   cursedTv: 'Cursed TV',
+  bloodRed: 'Blood red',
   plainRoom: 'Plain room',
 };
 
