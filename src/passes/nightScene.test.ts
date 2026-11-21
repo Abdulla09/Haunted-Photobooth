@@ -1,48 +1,12 @@
-import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
-  BACK_STONES,
-  MAX_STONES,
   MOON_FALLBACK_FH,
   MOON_MAX_FH,
   MOON_MIN_FH,
   MOON_PER_HEAD,
   moonRadiusFh,
   portalBoxUv,
-  STONE_KINDS,
-  tombstoneLayout,
 } from './nightScene.ts';
-
-describe('tombstoneLayout', () => {
-  it('is deterministic per seed, inside the box sides, the centre free, back row smaller', () => {
-    fc.assert(
-      fc.property(fc.integer({ min: 0, max: 2 ** 31 - 1 }), (seed) => {
-        const { a, b } = tombstoneLayout(seed);
-        expect(tombstoneLayout(seed)).toEqual({ a, b });
-        for (let i = 0; i < MAX_STONES; i++) {
-          const [x, halfW, h, tilt] = a.subarray(i * 4, i * 4 + 4);
-          const [kind, lift, shade] = b.subarray(i * 4, i * 4 + 3);
-          expect(x).toBeGreaterThanOrEqual(0.02);
-          expect(x).toBeLessThanOrEqual(0.98);
-          expect(x < 0.34 || x > 0.66).toBe(true);
-          expect(Math.abs(tilt)).toBeLessThanOrEqual(0.18);
-          expect(Number.isInteger(kind) && kind >= 0 && kind < STONE_KINDS).toBe(true);
-          expect(h).toBeGreaterThanOrEqual(1.9 * halfW);
-          const back = i < BACK_STONES;
-          expect(shade).toBeCloseTo(back ? 0.7 : 1, 6);
-          expect(lift).toBeCloseTo(back ? 0.05 : 0, 6);
-          expect(h).toBeLessThanOrEqual(back ? 0.24 * 0.62 + 1e-6 : 0.24 + 1e-6);
-        }
-      }),
-    );
-  });
-  it('puts stones on both sides', () => {
-    const { a } = tombstoneLayout(7);
-    const xs = Array.from({ length: MAX_STONES }, (_, i) => a[i * 4]);
-    expect(xs.some((x) => x < 0.5)).toBe(true);
-    expect(xs.some((x) => x > 0.5)).toBe(true);
-  });
-});
 
 describe('moonRadiusFh', () => {
   it('scales with the head and clamps, with a fallback without a face', () => {

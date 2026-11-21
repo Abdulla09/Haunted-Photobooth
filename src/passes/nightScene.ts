@@ -1,55 +1,11 @@
 /**
- * Pure layout / animation helpers of the night backgrounds (bg_moonlit.frag.glsl,
- * bg_graveyard.frag.glsl). No GL imports, so everything here runs in Vitest.
+ * Pure framing helpers shared by the procedural backgrounds (bg_moonlit,
+ * bg_graveyard, bg_hellfire, bg_cursedtv .frag.glsl). No GL imports, so
+ * everything here runs in Vitest.
  *
  * Units: "frame heights" (fh), the output height = 1, y up, like the shaders.
  */
-import { mulberry32 } from '../app/rng.ts';
 import type { PortalView } from '../portal/PortalController.ts';
-
-/** Tombstone count of bg_graveyard.frag.glsl (uniform vec4 uStones[MAX_STONES]). */
-export const MAX_STONES = 9;
-/** Stones in the back row (drawn first, smaller, hazier); the rest are the front row. */
-export const BACK_STONES = 4;
-/** Tombstone shapes: rounded top, cross, shouldered slab. */
-export const STONE_KINDS = 3;
-
-/**
- * Tombstone layout, deterministic for a seed. Two arrays of MAX_STONES vec4s,
- * back row first (the shader draws in order, later stones on top):
- *   a: (x01, halfW, h, tilt) with x01 the base position across the portal box
- *      [0, 1], halfW / h in box heights, tilt in radians;
- *   b: (kind, lift, shade, 0) with kind an integer in [0, STONE_KINDS), lift
- *      the base above the ground line (box heights) and shade 1 front / < 1 back.
- * The centre third (where the body stands) is left free.
- */
-export function tombstoneLayout(seed = 7): { a: Float32Array; b: Float32Array } {
-  const rnd = mulberry32(seed);
-  const a = new Float32Array(MAX_STONES * 4);
-  const b = new Float32Array(MAX_STONES * 4);
-  const kindShift = Math.floor(rnd() * STONE_KINDS);
-  for (let i = 0; i < MAX_STONES; i++) {
-    const back = i < BACK_STONES;
-    const n = back ? BACK_STONES : MAX_STONES - BACK_STONES;
-    const j = back ? i : i - BACK_STONES;
-    // Slots alternate left / right of the free centre: left [0.02, 0.34], right [0.66, 0.98].
-    const perSide = Math.ceil(n / 2);
-    const side = j % 2;
-    const k = Math.floor(j / 2);
-    const slot = (k + 0.5 + (rnd() - 0.5) * 0.5) / perSide; // (0, 1)
-    const inner = back ? slot : 1 - slot; // back row nearer the centre
-    const x01 = side === 0 ? 0.02 + 0.32 * inner : 0.98 - 0.32 * inner;
-    const scale = back ? 0.62 : 1;
-    const halfW = (0.05 + 0.025 * rnd()) * scale;
-    const h = (0.15 + 0.09 * rnd()) * scale;
-    const tilt = (rnd() - 0.5) * (rnd() < 0.5 ? 0.36 : 0.1);
-    // Kinds cycle (from a seeded start), so every row mixes all shapes.
-    const kind = (i + kindShift) % STONE_KINDS;
-    a.set([x01, halfW, h, tilt], i * 4);
-    b.set([kind, back ? 0.05 : 0, back ? 0.7 : 1, 0], i * 4);
-  }
-  return { a, b };
-}
 
 /**
  * Bounding box of the (unscaled) portal quad in uv (x right, y up):
@@ -72,7 +28,7 @@ export function portalBoxUv(view: Pick<PortalView, 'quad'>): [number, number, nu
   return [x0, y0, x1, y1];
 }
 
-/** Moon (Moonlit night) / glow core (Graveyard fog) radius per head size (forehead-to-chin). */
+/** Head-scaled radius (haze behind the head, Hellfire halo) per head size (forehead-to-chin). */
 export const MOON_PER_HEAD = 0.95;
 /** Moon radius without a tracked face, and the clamp range, fh. */
 export const MOON_FALLBACK_FH = 0.25;
@@ -80,8 +36,8 @@ export const MOON_MIN_FH = 0.15;
 export const MOON_MAX_FH = 0.45;
 
 /**
- * Moon radius in fh: a little wider than the skull's cranium, so its ink rim
- * and halo frame the head at any distance from the camera.
+ * Head-scaled radius in fh: a little wider than the skull's cranium, so the
+ * haze / halo behind the head frames it at any distance from the camera.
  */
 export function moonRadiusFh(head: { valid: boolean; size: number }): number {
   if (!head.valid || !Number.isFinite(head.size) || head.size <= 0) return MOON_FALLBACK_FH;

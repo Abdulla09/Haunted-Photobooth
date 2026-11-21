@@ -41,9 +41,11 @@ export const BACKGROUND_ICONS: Record<BackgroundId, string> = {
       '<path class="pk-s" d="M27 52 C28 44 26 38 29 31 C31 26 29 21 31 14"/>' +
       '<path class="pk-s pk-thin" d="M28.5 36 C24 33 21 29 17 28 M21 30 L18 24 M29.5 28 C34 26 37 22 40 21 M36 23.5 L39 29 M30.5 20 L26 15 M14 52 H50"/>',
   ),
+  // Fog cemetery: a leaning cross and a weathered slab in low fog.
   graveyard: svg(
-    '<path class="pk-s" d="M22 48 V27 A10 10 0 0 1 42 27 V48"/>' +
-      '<path class="pk-s" d="M32 25 V40 M27 30 H37 M14 48 H50"/>',
+    '<path class="pk-s" d="M21 47 L23.5 22 M15.5 29.5 L29.5 31"/>' +
+      '<path class="pk-f" d="M34 47 V30 C34 26 37 24 41 24 C45 24 48 26 48 30 V47 Z" opacity="0.85"/>' +
+      '<path class="pk-s pk-thin" d="M12 44 C20 41 26 46 34 43 C42 40 46 45 52 42 M12 50 H52" opacity="0.7"/>',
   ),
   hellfire: svg(
     '<path class="pk-f" d="M32 12 C36 22 46 26 44 38 C43 46 37 50 32 50 C27 50 21 46 20 38 C19 30 26 26 26 18 C30 22 30 26 32 28 C33 22 31 18 32 12 Z"/>',

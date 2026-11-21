@@ -16,12 +16,14 @@ import hellfireFrag from '../shaders/bg_hellfire.frag.glsl?raw';
 import cursedTvFrag from '../shaders/bg_cursedtv.frag.glsl?raw';
 import bloodRedFrag from '../shaders/bg_bloodred.frag.glsl?raw';
 import noiseSrc from '../shaders/scene_noise.glsl?raw';
+import treeSrc from '../shaders/dead_tree.glsl?raw';
 import { BLOOD_CENTRE, BLOOD_EDGE, GRAIN_BOTTOM, GRAIN_TOP, grainSeed } from './bloodRedScene.ts';
 import { burstCenterUv, halftoneCellPx, SUNBURST_RAYS } from './comicMath.ts';
 import { glitchStripes, MAX_GLITCH_STRIPES, tvFrameFh } from './cursedTvScene.ts';
 import { emberUniforms, MAX_EMBERS } from './hellfireScene.ts';
 import { treeLayout, watcherUniform } from './deadForestScene.ts';
-import { moonRadiusFh, portalBoxUv, tombstoneLayout } from './nightScene.ts';
+import { CEMETERY_TREE, gravestoneLayout } from './fogCemeteryScene.ts';
+import { moonRadiusFh, portalBoxUv } from './nightScene.ts';
 import type { FrameState, RenderPass } from './Pass.ts';
 
 /** Background halftone period relative to the figure's (bolder dots). */
@@ -33,8 +35,8 @@ type BurstTint = readonly [core: Vec3, edge: Vec3, dot: Vec3];
 const SUNBURST_TINT: BurstTint = [PALETTE_VEC3.yellow, PALETTE_VEC3.orange, PALETTE_VEC3.dotOrange];
 /** Procedural backgrounds: halftone period relative to the figure's. */
 const NIGHT_CELL_SCALE = 2.0;
-/** Fixed tombstone layout seed. */
-const STONE_SEED = 7;
+/** Fixed Fog cemetery gravestone layout seed. */
+const STONE_SEED = 5;
 /** Fixed Dead forest tree layout seed. */
 const TREE_SEED = 11;
 
@@ -69,7 +71,7 @@ export class ComicBackgroundPass implements RenderPass {
   private readonly trees = treeLayout(TREE_SEED);
   private readonly embers = new Float32Array(MAX_EMBERS * 4);
   private readonly glitch = new Float32Array(MAX_GLITCH_STRIPES * 4);
-  private readonly stones = tombstoneLayout(STONE_SEED);
+  private readonly stones = gravestoneLayout(STONE_SEED);
   private readonly pickTarget: (frame: FrameState) => Target | null;
 
   constructor(pickTarget: (frame: FrameState) => Target | null = () => null) {
@@ -82,10 +84,10 @@ export class ComicBackgroundPass implements RenderPass {
     this.bg = new Program(gl, vert, withIncludes(bgFrag, halftoneSrc), 'comic_bg');
     const make = (src: string, label: string) => new Program(gl, vert, withIncludes(src, halftoneSrc), label);
     // Photographic scenes: film noise instead of the halftone screen.
-    const film = (src: string, label: string) => new Program(gl, vert, withIncludes(src, noiseSrc), label);
+    const film = (src: string, label: string) => new Program(gl, vert, withIncludes(src, noiseSrc, treeSrc), label);
     this.procedural = {
       moonlit: film(moonlitFrag, 'bg_moonlit'),
-      graveyard: make(graveyardFrag, 'bg_graveyard'),
+      graveyard: film(graveyardFrag, 'bg_graveyard'),
       hellfire: make(hellfireFrag, 'bg_hellfire'),
       cursedTv: make(cursedTvFrag, 'bg_cursedtv'),
       bloodRed: make(bloodRedFrag, 'bg_bloodred'),
@@ -203,6 +205,7 @@ export class ComicBackgroundPass implements RenderPass {
       case 'graveyard':
         gl.uniform4fv(p.loc('uStonesA'), this.stones.a);
         gl.uniform4fv(p.loc('uStonesB'), this.stones.b);
+        p.setFloat('uTree', CEMETERY_TREE);
         break;
       case 'hellfire':
         gl.uniform4fv(p.loc('uEmbers'), emberUniforms(frame.twos, this.embers));

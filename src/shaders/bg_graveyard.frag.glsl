@@ -1,94 +1,121 @@
 #version 300 es
 precision highp float;
 
-// Graveyard fog comic panel: a flat-banded dark teal-green night sky with
-// subtle 45-degree halftone toward the edges, a cold pale moonlight glow
-// behind the head (flat posterized rings joined by halftone dots), a crooked
-// iron fence, two rows of tombstone silhouettes along the bottom of the
-// portal box (rounded tops, crosses, shouldered slabs, some tilted; ink
-// outlines, two-tone cel shading lit from the glow, dotted shadows) and
-// drifting pale green fog bands with halftone-dotted edges, moving on twos.
-// No camera image. Analytic AA throughout. Opaque. Units: fh = frame
-// heights, y up. halftone.glsl is inserted after the header.
+// Fog cemetery (background id 'graveyard'): a cold, low-contrast,
+// desaturated grey-green dusk. A pale overcast sky brightest at the horizon,
+// a faint tree line lost in the haze, three rows of weathered gravestones
+// (fogCemeteryScene.gravestoneLayout: arched headstones, crosses, obelisks,
+// shouldered slabs; leaning, broken, sunk, lichen-mottled, soft light from
+// the upper left) receding into heavy layered fog, a wrought iron fence
+// with missing bars behind the middle row, one leafless tree
+// (dead_tree.glsl), damp ground with faint wet sheen, ground fog drifting on
+// twos, film grain. No halftone, no ink, no camera image. Opaque. Units:
+// fh = frame heights, y up; the scenery is framed by the portal box.
+// scene_noise.glsl and dead_tree.glsl are inserted after the header.
 
 uniform vec2 uRes;          // output size, px
-uniform vec2 uCenter;       // burst centre (head), uv
-uniform float uCell;        // bold halftone period, output px
+uniform vec2 uCenter;       // head centre (eased), uv
 uniform vec4 uBox;          // portal box, uv: x0, y0, x1, y1
 uniform float uTwos;        // 12 fps frame index
-uniform float uMoonR;       // glow core scale, fh (nightScene.moonRadiusFh)
-uniform vec4 uStonesA[9];   // nightScene.tombstoneLayout a: x01, halfW, h, tilt
-uniform vec4 uStonesB[9];   // b: kind, lift, shade, 0
+uniform float uMoonR;       // head-scaled radius, fh (nightScene.moonRadiusFh): haze size
+uniform vec4 uStonesA[16];  // fogCemeteryScene.gravestoneLayout a: x01, halfW, h, tilt
+uniform vec4 uStonesB[16];  // b: kind, row, broken, sink
+uniform vec2 uTree;         // fogCemeteryScene.CEMETERY_TREE: x01, height
 in vec2 vUv;
 out vec4 outColor;
 
-const vec3 INK       = vec3(0.039, 0.039, 0.063);  // #0A0A10
-const vec3 SKY_TOP   = vec3(0.055, 0.165, 0.165);  // #0E2A2A
-const vec3 SKY_MID   = vec3(0.080, 0.225, 0.205);
-const vec3 SKY_LOW   = vec3(0.106, 0.290, 0.243);  // #1B4A3E
-const vec3 SKY_DOT   = vec3(0.025, 0.090, 0.090);
-const vec3 GLOW_1    = vec3(0.150, 0.360, 0.315);  // outer ring
-const vec3 GLOW_2    = vec3(0.400, 0.660, 0.580);  // middle ring
-const vec3 GLOW_3    = vec3(0.760, 0.910, 0.850);  // pale core
-const vec3 GROUND    = vec3(0.035, 0.095, 0.085);
-const vec3 STONE_LIT = vec3(0.440, 0.545, 0.505);
-const vec3 STONE_SH  = vec3(0.230, 0.320, 0.300);
-const vec3 STONE_DOT = vec3(0.110, 0.170, 0.160);
-const vec3 FOG       = vec3(0.561, 0.839, 0.710);  // #8FD6B5
+const vec3 SKY_TOP  = vec3(0.150, 0.170, 0.160);
+const vec3 SKY_LOW  = vec3(0.400, 0.430, 0.405);
+const vec3 FOG      = vec3(0.390, 0.420, 0.400);
+const vec3 STONE    = vec3(0.150, 0.165, 0.155);
+const vec3 LICHEN   = vec3(0.120, 0.150, 0.115);
+const vec3 IRON     = vec3(0.035, 0.040, 0.038);
+const vec3 GROUND   = vec3(0.075, 0.085, 0.078);
 
-// Ground line above the box bottom, box heights: about shoulder height, so
-// the stones stand behind the figure and show beside and above the shoulders.
-const float GROUND_K = 0.40;
+const float ROW_BASE[3] = float[3](0.40, 0.28, 0.08);
+const float ROW_FOG[3]  = float[3](0.62, 0.36, 0.1);     // mix toward the fog
+const float ROW_SOFT[3] = float[3](2.4, 1.6, 1.1);       // edge softness, px
 
-float hash(float n) { return fract(sin(n * 127.1) * 43758.5453); }
-
-float fill(float d, float pxs) { return clamp(0.5 - d / pxs, 0.0, 1.0); }
-
-float sdBox(vec2 p, vec2 c, vec2 hs) {
-  vec2 d = abs(p - c) - hs;
-  return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0);
+// Gravestone, q in box heights (base centre at the origin, y up), w / h its half width / height.
+float stoneSdf(vec2 q, int kind, float w, float h, float broken, float s) {
+  float ax = abs(q.x);
+  float d;
+  if (kind == 0) {          // arched headstone
+    float top = h - 0.32 * w + 0.32 * w * sqrt(max(0.0, 1.0 - (q.x / w) * (q.x / w)));
+    d = max(ax - w, max(-q.y - 0.05, q.y - top));
+  } else if (kind == 1) {   // cross on a low block
+    float block = max(ax - 0.75 * w, max(-q.y - 0.05, q.y - 0.12 * h));
+    float shaft = max(ax - 0.2 * w, max(-q.y, q.y - h));
+    float arm = max(ax - w, abs(q.y - 0.72 * h) - 0.065 * h);
+    d = min(block, min(shaft, arm));
+  } else if (kind == 2) {   // obelisk on a plinth
+    float plinth = max(ax - w, max(-q.y - 0.05, q.y - 0.1 * h));
+    float k = clamp((q.y - 0.1 * h) / (0.78 * h), 0.0, 1.0);
+    float shaft = max(ax - mix(0.6 * w, 0.36 * w, k), max(-q.y, q.y - 0.88 * h));
+    float tip = max(ax - (h - q.y) * (0.36 * w / (0.12 * h)), max(0.88 * h - q.y - 0.002, q.y - h));
+    d = min(plinth, min(shaft, tip));
+  } else {                  // shouldered slab with a small capstone
+    float body = max(ax - w, max(-q.y - 0.05, q.y - h));
+    body = max(body, (ax + q.y - (h + 0.7 * w)) * 0.7071);
+    float cap = max(ax - 0.32 * w, max(-q.y, q.y - h - 0.05 * h));
+    d = min(body, cap);
+  }
+  if (broken > 0.0) {
+    float cut = broken * h + (snNoise(vec2(q.x / w * 4.0, s * 7.0)) - 0.5) * 0.3 * w + q.x * 0.35;
+    d = max(d, q.y - cut);
+  }
+  // Weathered, chipped edges.
+  d += (snNoise(q * 260.0 + s) - 0.5) * 0.0025;
+  return d;
 }
 
-// Tombstone in box heights, base at the origin, x right, y up.
-float stone(vec2 p, float halfW, float h, float kind) {
-  float lo = -0.08; // reaches below the ground
-  float body = h - halfW;
-  float d0 = min(sdBox(p, vec2(0.0, 0.5 * (body + lo)), vec2(halfW, 0.5 * (body - lo))),
-                 length(p - vec2(0.0, body)) - halfW);
-  float bar = halfW * 0.34;
-  float d1 = min(sdBox(p, vec2(0.0, 0.5 * (h + lo)), vec2(bar, 0.5 * (h - lo))),
-                 sdBox(p, vec2(0.0, h * 0.70), vec2(halfW * 0.95, bar)));
-  float d2 = min(sdBox(p, vec2(0.0, 0.5 * (h * 0.8 + lo)), vec2(halfW, 0.5 * (h * 0.8 - lo))),
-                 sdBox(p, vec2(0.0, h * 0.86), vec2(halfW * 0.7, h * 0.08)) - 0.004);
-  d2 = min(d2, length(p - vec2(0.0, h * 0.93)) - halfW * 0.38);
-  return kind < 0.5 ? d0 : (kind < 1.5 ? d1 : d2);
+// Draws one row of stones over col.
+vec3 stoneRow(int row, vec3 col, vec2 f, vec2 box0, vec2 boxS, float pxs, vec3 fogCol, float fogPatch) {
+  for (int i = 0; i < 16; i++) {
+    vec4 A = uStonesA[i];
+    vec4 B = uStonesB[i];
+    if (int(B.y + 0.5) != row) continue;
+    vec2 base = vec2(box0.x + A.x * boxS.x, box0.y + (ROW_BASE[row] - B.w) * boxS.y);
+    vec2 p = (f - base) / boxS.y;
+    float c = cos(A.w), s = sin(A.w);
+    vec2 q = vec2(c * p.x + s * p.y, -s * p.x + c * p.y);
+    if (abs(q.x) > A.y * 1.4 + 0.01 || q.y < -0.06 || q.y > A.z * 1.1 + 0.01) continue;
+    float d = stoneSdf(q, int(B.x + 0.5), A.y, A.z, B.z, float(i)) * boxS.y;
+    float soft = ROW_SOFT[row] * pxs;
+    float cov = smoothstep(soft, -soft, d);
+    // Soft light from the upper left; lichen and grime mottling; darker foot.
+    float lit = 0.8 + 0.35 * clamp(0.5 - 0.5 * q.x / A.y, 0.0, 1.0) + 0.15 * clamp(q.y / A.z, 0.0, 1.0);
+    float m = snFbm(q * 38.0 + float(i) * 3.1);
+    vec3 sc = mix(STONE, LICHEN, smoothstep(0.45, 0.75, m)) * lit * (0.85 + 0.3 * snNoise(q * 140.0));
+    sc *= mix(0.7, 1.0, smoothstep(0.0, 0.05, q.y));
+    // Faint lighter edge on the lit side.
+    sc += FOG * 0.08 * smoothstep(-3.0 * pxs, 0.0, d) * step(q.x, 0.0);
+    sc = mix(sc, fogCol, clamp(ROW_FOG[row] + 0.3 * (fogPatch - 0.5), 0.0, 1.0));
+    col = mix(col, sc, cov);
+  }
+  return col;
 }
 
-// A drifting fog band: flat pale green, halftone-dotted top and bottom edges.
-vec3 fog(vec3 col, vec2 f, vec2 px, float boxH, float yc, float thick, float alpha, float speed, float seed) {
-  float t = uTwos / 12.0;
-  float x = f.x / boxH;
-  float top = yc + boxH * (0.020 * sin(x * 5.0 + t * speed + seed) + 0.010 * sin(x * 13.0 - t * speed * 1.7 + seed * 2.3));
-  float bot = top - thick;
-  float e = 0.035 * boxH;
-  float tone = clamp((top - f.y) / e, 0.0, 1.0) * clamp((f.y - bot) / e, 0.0, 1.0);
-  float cov = 1.0 - htCoverage(1.0 - tone, px, uCell * 0.75);
-  return mix(col, FOG, alpha * cov);
-}
-
-vec3 drawStone(vec3 col, vec2 f, vec2 px, float pxs, float boxH, vec2 base, vec4 a, vec4 b, float lightSide) {
-  vec2 p = (f - base) / boxH;
-  float c = cos(a.w), s = sin(a.w);
-  p = vec2(c * p.x + s * p.y, -s * p.x + c * p.y);
-  float d = stone(p, a.y, a.z, b.x) * boxH;
-  float ink = 2.4 * pxs * mix(0.7, 1.0, b.z);
-  // Cel: a lit band on the side facing the glow, the rest in dotted shadow.
-  float lit = fill((0.3 * a.y - p.x * lightSide) * boxH, pxs);
-  vec3 sh = mix(STONE_DOT, STONE_SH, htCoverage(0.62, px, uCell * 0.8));
-  vec3 face = mix(sh, STONE_LIT, lit);
-  face = mix(SKY_LOW * 0.8, face, b.z);
-  col = mix(col, INK, fill(d, pxs));
-  return mix(col, face, fill(d + ink, pxs));
+// Wrought iron fence: bars with spear tips, two rails, missing and bent bars.
+// b across the box, xu = x across the box in box heights.
+float fence(vec2 b, float xu, float boxH, float pxs) {
+  const float BASE = 0.345, H = 0.1, GAP = 0.017;
+  float u = xu / GAP;                               // bar units
+  float id = floor(u);
+  float section = floor(id / 9.0);
+  float lean = (snHash1(section * 3.7) - 0.5) * 0.25;
+  float y = (b.y - BASE) / H;                       // 0..1 up the bar
+  float fx = fract(u + lean * y) - 0.5;
+  float hb = 1.0 + 0.08 * (snHash1(id * 1.3) - 0.5);
+  float missing = max(step(snHash1(id * 7.1 + 2.0), 0.2), step(snHash1(section * 2.9 + 1.0), 0.3));
+  float w = 0.0018 / GAP;
+  float px = pxs / (GAP * boxH);
+  float bar = smoothstep(w + px, w - px, abs(fx)) * step(-0.05, y) * step(y, hb) * (1.0 - missing);
+  float tip = smoothstep(px, -px, abs(fx) * 3.2 - (hb + 0.12 - y) * 0.9) * step(hb, y) * step(y, hb + 0.12) * (1.0 - missing);
+  float ry = pxs / (H * boxH);
+  float rail = (smoothstep(0.03 + ry, 0.03 - ry, abs(y - 0.18)) + smoothstep(0.03 + ry, 0.03 - ry, abs(y - 0.8 - lean * fx * 0.2)))
+             * (1.0 - step(snHash1(section * 2.9 + 1.0), 0.3));
+  return clamp(max(max(bar, tip), rail), 0.0, 1.0);
 }
 
 void main() {
@@ -96,73 +123,73 @@ void main() {
   float pxs = 1.0 / uRes.y;
   float aspect = uRes.x / uRes.y;
   vec2 f = px * pxs;
-  vec2 q = f - uCenter * vec2(aspect, 1.0);
-  float boxH = max(uBox.w - uBox.y, 0.05);
-  float x0 = uBox.x * aspect, x1 = uBox.z * aspect;
+  vec2 box0 = vec2(uBox.x * aspect, uBox.y);
+  vec2 boxS = vec2(max(uBox.z - uBox.x, 0.05) * aspect, max(uBox.w - uBox.y, 0.05));
+  vec2 b = (f - box0) / boxS;
+  float boxH = boxS.y;
+  float t = uTwos / 12.0;
+  vec2 head = uCenter * vec2(aspect, 1.0);
+  float xu = (f.x - box0.x) / boxH;                // across the box, box heights
 
-  // Sky: three flat bands, subtle halftone toward the edges.
-  float g = 1.0 - clamp((f.y - uBox.y) / boxH, 0.0, 1.0);
-  float gw = max(fwidth(g), 1e-5);
-  vec3 col = mix(SKY_TOP, SKY_MID, smoothstep(0.40 - gw, 0.40 + gw, g));
-  col = mix(col, SKY_LOW, smoothstep(0.72 - gw, 0.72 + gw, g));
-  float r = length(q);
-  col = mix(SKY_DOT, col, htCoverage(1.0 - 0.3 * smoothstep(0.4, 1.0, r), px, uCell));
+  // Overcast dusk sky: brightest at the horizon, slow heavy cloud.
+  float sy = clamp((b.y - 0.4) / 0.6, 0.0, 1.0);
+  vec3 col = mix(SKY_LOW, SKY_TOP, pow(sy, 0.8));
+  float cl = snFbm(vec2(xu * 1.1 - t * 0.008, b.y * 2.6));
+  col *= 0.86 + 0.26 * cl;
 
-  // Moonlight glow: posterized rings; dots carry each ring into the next.
+  // Haze behind the head.
+  float hr = length((f - head - vec2(0.0, 0.1 * uMoonR)) / vec2(1.3, 1.0)) / max(uMoonR, 0.05);
+  col = mix(col, FOG * 1.12, 0.35 * exp(-hr * hr * 0.3));
+
+  // Faint tree line on the horizon.
+  float rg = 0.42 + 0.03 * snNoise(vec2(xu * 3.0, 1.0)) + 0.025 * snNoise(vec2(xu * 18.0, 3.0)) + 0.01 * snNoise(vec2(xu * 60.0, 5.0));
+  col = mix(col, mix(SKY_LOW, GROUND, 0.25), smoothstep(5.0 * pxs / boxH, -5.0 * pxs / boxH, b.y - rg) * 0.8);
+
+  // Ground: dark, damp, mottled, faint wet sheen catching the sky.
   {
-    float v = 1.0 - clamp(length(q - vec2(0.0, 0.25 * uMoonR)) / (1.8 * uMoonR), 0.0, 1.0);
-    float l = v * 3.0;
-    float li = floor(l);
-    float fr = smoothstep(0.5, 1.0, fract(l));
-    vec3 c0 = li < 0.5 ? col : (li < 1.5 ? GLOW_1 : GLOW_2);
-    vec3 c1 = li < 0.5 ? GLOW_1 : (li < 1.5 ? GLOW_2 : GLOW_3);
-    vec3 gc = li > 2.5 ? GLOW_3 : mix(c1, c0, htCoverage(1.0 - fr, px, uCell * 0.8));
-    col = gc;
+    float gy = clamp(b.y / 0.41, 0.0, 1.0);
+    vec3 g = mix(GROUND * 0.7, mix(GROUND, FOG, 0.55), gy);
+    g *= 0.8 + 0.4 * snFbm(vec2(xu * 6.0, b.y * 20.0));
+    float sheen = smoothstep(0.62, 0.8, snFbm(vec2(xu * 2.5, b.y * 26.0 + 3.0)));
+    g += SKY_LOW * 0.12 * sheen * (1.0 - gy * 0.5);
+    col = mix(col, g, smoothstep(0.415, 0.39, b.y));
   }
 
-  float groundY = uBox.y + boxH * GROUND_K;
+  float fogPatch = snFbm3(vec2(xu * 1.6 + t * 0.025, b.y * 2.4 - t * 0.005));
 
-  // High thin fog behind everything.
-  col = fog(col, f, px, boxH, groundY + 0.30 * boxH, 0.05 * boxH, 0.22, 0.25, 1.3);
+  // Far row, then heavy fog.
+  col = stoneRow(0, col, f, box0, boxS, pxs, FOG, fogPatch);
+  col = mix(col, FOG, (0.2 + 0.25 * fogPatch) * smoothstep(0.6, 0.35, b.y) * smoothstep(0.15, 0.35, b.y));
 
-  // Crooked iron fence (ink): posts with spear tips and two rails.
+  // Iron fence and the leafless tree, mid distance.
+  vec3 ironCol = mix(IRON, FOG, 0.55 + 0.2 * (fogPatch - 0.5));
+  col = mix(col, ironCol, fence(b, xu, boxH, pxs));
   {
-    float y = (f.y - groundY) / boxH;
-    float P = 0.05;
-    float xs = (f.x - x0) / boxH;
-    float id = floor(xs / P);
-    float lean = (hash(id) - 0.5) * 0.25;
-    float xl = xs - (id + 0.5) * P - y * lean;
-    float topY = 0.20 + 0.02 * hash(id + 7.0);
-    float post = max(abs(xl) - 0.0045, max(y - topY, -y));
-    float tip = max(abs(xl) * 2.2 + (y - topY - 0.03), topY - 0.004 - y);
-    float rails = min(abs(y - 0.06), abs(y - 0.165 - 0.004 * sin(xs * 9.0))) - 0.005;
-    float d = min(min(post, tip), rails) * boxH;
-    col = mix(col, INK, fill(d, pxs));
+    float H = uTree.y * boxH;
+    vec2 tp = (f - vec2(box0.x + uTree.x * boxS.x, box0.y + 0.28 * boxH)) / H;
+    if (abs(tp.x) < 0.75 && tp.y > -0.25 && tp.y < 1.15) {
+      float d = treeSdf(tp, 3.0, -0.5, 0.03) * H;
+      vec3 tc = mix(IRON * (0.8 + 0.4 * snNoise(f / boxH * vec2(40.0, 9.0))), FOG, 0.28 + 0.2 * (fogPatch - 0.5));
+      col = mix(col, tc, smoothstep(1.4 * pxs, -1.4 * pxs, d));
+    }
   }
 
-  // Ground with an ink edge.
+  // Middle row, fog, near row.
+  col = stoneRow(1, col, f, box0, boxS, pxs, FOG, fogPatch);
+  col = mix(col, FOG, (0.1 + 0.2 * fogPatch) * smoothstep(0.48, 0.15, b.y));
+  col = stoneRow(2, col, f, box0, boxS, pxs, FOG, fogPatch);
+
+  // Ground fog drifting across the bottom, in front of everything.
   {
-    float gy = groundY + boxH * (0.012 * sin((f.x - x0) / boxH * 7.0) + 0.006 * sin((f.x - x0) / boxH * 19.0));
-    col = mix(col, INK, fill(f.y - gy, pxs));
-    col = mix(col, GROUND, fill(f.y - gy + 1.4 * pxs, pxs));
+    vec2 mu = vec2(xu * 1.4 + t * 0.04, b.y * 4.5 - t * 0.008);
+    float mist = snFbm(mu + vec2(snFbm3(mu * 0.6 - t * 0.015) * 0.9, 0.0));
+    float a = smoothstep(0.3, 0.78, mist) * smoothstep(0.3, 0.0, b.y);
+    col = mix(col, FOG * 1.05, a * 0.65);
   }
 
-  float lightAt = uCenter.x * aspect;
-  // Back row, then a fog band, then the front row, then low fog over their bases.
-  for (int i = 0; i < 4; i++) {
-    vec4 a = uStonesA[i], b = uStonesB[i];
-    vec2 base = vec2(mix(x0, x1, a.x), groundY + b.y * boxH);
-    col = drawStone(col, f, px, pxs, boxH, base, a, b, sign(lightAt - base.x));
-  }
-  col = fog(col, f, px, boxH, groundY + 0.14 * boxH, 0.09 * boxH, 0.32, 0.35, 4.1);
-  for (int i = 4; i < 9; i++) {
-    vec4 a = uStonesA[i], b = uStonesB[i];
-    vec2 base = vec2(mix(x0, x1, a.x), groundY + b.y * boxH);
-    col = drawStone(col, f, px, pxs, boxH, base, a, b, sign(lightAt - base.x));
-  }
-  col = fog(col, f, px, boxH, groundY + 0.045 * boxH, 0.10 * boxH, 0.40, 0.45, 2.7);
-  col = fog(col, f, px, boxH, groundY - 0.04 * boxH, 0.08 * boxH, 0.34, 0.6, 5.9);
-
+  // Soft vignette and film grain.
+  vec2 v = (vUv - 0.5) * vec2(aspect, 1.0);
+  col *= 1.0 - 0.38 * smoothstep(0.35, 1.0, length(v));
+  col *= 1.0 + 0.14 * snGrain(px, uTwos);
   outColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }
