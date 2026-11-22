@@ -267,19 +267,37 @@ export function neckDistance(n: NeckCapsule, x: number, y: number, cfg: HeadZone
   const abx = n.b[0] - n.a[0], aby = n.b[1] - n.a[1];
   const l2 = abx * abx + aby * aby;
   if (!(l2 > 0)) return { sd: -Infinity, t: 0 };
-  const len = Math.sqrt(l2);
   const t = ((x - n.a[0]) * abx + (y - n.a[1]) * aby) / l2;
   const tc = clamp01(t);
   const r = n.ra + (n.rb - n.ra) * tc;
   const sdSide = r - Math.hypot(x - (n.a[0] + abx * tc), y - (n.a[1] + aby * tc));
-  // Neckline arc: axis distance above t(u), divided by the arc's slope factor (~ Euclidean distance).
-  const lat = Math.abs((x - n.a[0]) * aby - (y - n.a[1]) * abx) / len;
-  const u = Math.min(lat / n.rb, 1);
-  const dip = cfg.neckLineCentre - cfg.neckLineSide;
-  const tLine = cfg.neckLineCentre - dip * u * u;
-  const slope = u < 1 ? (2 * dip * u * len) / n.rb : 0;
-  const sdLine = ((tLine - t) * len) / Math.sqrt(1 + slope * slope);
+  const sdLine = neckLineDistance(n, x, y, cfg);
   return { sd: smoothMin(sdSide, sdLine, cfg.neckCorner * n.cm), t };
+}
+
+/**
+ * Signed distance (zone units, + above) to the neckline arc: axis distance
+ * above t(u), divided by the arc's slope factor (~ Euclidean distance).
+ * shoulder (axis fractions per bottom radius) continues the line beyond the
+ * neck's sides (u > 1), sloping down over the shoulders; 0 keeps it flat
+ * there (the neck region itself never reaches past u = 1).
+ */
+export function neckLineDistance(n: NeckCapsule, x: number, y: number, cfg: HeadZoneConfig = HEAD_ZONE, shoulder = 0): number {
+  const abx = n.b[0] - n.a[0], aby = n.b[1] - n.a[1];
+  const l2 = abx * abx + aby * aby;
+  if (!(l2 > 0)) return -Infinity;
+  const len = Math.sqrt(l2);
+  const t = ((x - n.a[0]) * abx + (y - n.a[1]) * aby) / l2;
+  const uRaw = Math.abs((x - n.a[0]) * aby - (y - n.a[1]) * abx) / len / n.rb;
+  const u = Math.min(uRaw, 1);
+  const dip = cfg.neckLineCentre - cfg.neckLineSide;
+  let tLine = cfg.neckLineCentre - dip * u * u;
+  let slope = u < 1 ? (2 * dip * u * len) / n.rb : 0;
+  if (uRaw > 1 && shoulder > 0) {
+    tLine += shoulder * (uRaw - 1);
+    slope = (shoulder * len) / n.rb;
+  }
+  return ((tLine - t) * len) / Math.sqrt(1 + slope * slope);
 }
 
 /** Neck region weight and axis parameter t (0 top .. 1 bottom); the weight fades over the feather inside the boundary. */

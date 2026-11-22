@@ -160,7 +160,9 @@ describe('skin_cloth.glsl', () => {
   it('comic_figure.frag.glsl uses the same neckline and coherence constants', () => {
     const src = readFileSync(new URL('../shaders/comic_figure.frag.glsl', import.meta.url), 'utf8');
     const nums = (name: string): number[] => (new RegExp(`${name}\\s*=\\s*(?:vec\\d\\()?([\\d.,\\s]+)\\)?;`).exec(src)?.[1] ?? '').split(',').map(Number);
-    expect(nums('NECK_LINE')).toEqual([HEAD_ZONE.neckLineSide, HEAD_ZONE.neckLineCentre]);
+    const base = readFileSync(new URL('../shaders/neck_base.glsl', import.meta.url), 'utf8');
+    const baseNum = (name: string): number => Number(new RegExp(`${name}\\s*=\\s*([\\d.]+);`).exec(base)?.[1]);
+    expect([baseNum('NECK_LINE_SIDE'), baseNum('NECK_LINE_CENTRE')]).toEqual([HEAD_ZONE.neckLineSide, HEAD_ZONE.neckLineCentre]);
     expect(nums('NECK_CORNER_CM')).toEqual([HEAD_ZONE.neckCorner]);
     expect(nums('CLOTH_BELOW_CM')).toEqual([...CLOTH_TONE.belowCm]);
   });

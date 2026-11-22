@@ -53,6 +53,10 @@ uniform vec2 uNeckB;
 uniform vec2 uNeckR;
 uniform float uNeckFeather;
 uniform float uNeckCm;
+// Neck base (neckBase.ts neckStyleFor): 1 = the neck region is hidden whatever its colour (a mask
+// base replaces it), with a contact shadow of strength uBaseShadow on the shirt below the base.
+uniform int uNeckHard;
+uniform float uBaseShadow;
 // Clothing references (clothTone.ts clothSamplePoints): camera uv, x < 0 = unused.
 // Under the chin and in the neck, person pixels far from every reference
 // colour (dark neck skin in shadow, the inside of the collar) are hidden too.
@@ -77,7 +81,7 @@ const vec2  SIL_RIM_PX = vec2(0.6, 2.6);   // silhouette rim: full up to .x, gon
 const vec2  HEAD_BAND = vec2(1.06, 1.18);  // skin-aware band outside the head ellipse, ellipse radii
 const float CROWN = 1.1;                  // hard zone radius toward the top (hair sticking up)
 const vec2  CROWN_UP = vec2(0.25, 0.65);   // upward direction cosine where the crown cap blends in
-const vec2  NECK_LINE = vec2(0.6, 0.97);   // neckline arc: axis fraction at the sides, at the centre
+// The neckline arc itself: neck_base.glsl neckLineSd (inserted after the header).
 const float NECK_CORNER_CM = 2.5;         // rounding where the neck sides meet the neckline
 const vec2  NECK_SHADOW = vec2(0.35, 0.6); // dark pixels count as skin above this (axis fraction)
 // Pixel sizes below are at 720 output rows (scaled with the height).
@@ -161,7 +165,7 @@ void main() {
   // soft = hide skin, shadowR = dark pixels count as skin.
   vec2 zp = (uv * 2.0 - 1.0) * vec2(aspect, 1.0);
   float pxScale = uResolution.y / 720.0;
-  float hard = 0.0, soft = 0.0, shadowR = 0.0, clothR = 0.0;
+  float hard = 0.0, soft = 0.0, shadowR = 0.0, clothR = 0.0, hardNeck = 0.0, baseShadow = 0.0;
   float dzPx = 1e3; // output px outside the hard zone (< 0 inside)
   if (uHeadOn != 0) {
     vec2 d = zp - uHeadCenter;
@@ -185,11 +189,7 @@ void main() {
     float tn = dot(zp - uNeckA, ab) / (len * len);
     float ta = clamp(tn, 0.0, 1.0);
     float sdSide = mix(uNeckR.x, uNeckR.y, ta) - length(zp - (uNeckA + ab * ta)); // + inside, zone units
-    vec2 rel = zp - uNeckA;
-    float u = min(abs(rel.x * ab.y - rel.y * ab.x) / len / uNeckR.y, 1.0);
-    float dip = NECK_LINE.y - NECK_LINE.x;
-    float slope = u < 1.0 ? 2.0 * dip * u * len / uNeckR.y : 0.0;
-    float sdLine = (NECK_LINE.y - dip * u * u - tn) * len * inversesqrt(1.0 + slope * slope);
+    float sdLine = neckLineSd(zp, uNeckA, uNeckB, uNeckR.y, 0.0);
     float kc = NECK_CORNER_CM * uNeckCm;
     float hc = clamp(0.5 + 0.5 * (sdLine - sdSide) / kc, 0.0, 1.0);
     float sdN = mix(sdLine, sdSide, hc) - kc * hc * (1.0 - hc);
@@ -198,9 +198,15 @@ void main() {
     soft = max(soft, w);
     shadowR = max(shadowR, w * (1.0 - smoothstep(NECK_SHADOW.x, NECK_SHADOW.y, tn)));
     clothR = max(clothR, w);
+    // A mask base replaces the neck (neckBase.ts): hidden whatever its colour; contact shadow under the base.
+    if (uNeckHard != 0) {
+      hardNeck = w;
+      float sdBase = neckLineSd(zp, uNeckA, uNeckB, uNeckR.y, BASE_SHOULDER);
+      baseShadow = uBaseShadow * collarShadow(sdBase, neckLateral(zp, uNeckA, uNeckB, uNeckR.y), uNeckCm);
+    }
   }
   float zone = hard;
-  if (soft > 0.0) {
+  if (soft > 0.0 && hardNeck < 0.999) {
     // Skin test on the pixel and a few px inward (the silhouette's edge pixels mix in the room).
     vec2 inward = gLen > 1e-4 ? grad / gLen : vec2(0.0);
     vec3 cIn = videoAt(uv + inward * SKIN_INSET_PX * pxScale * uTexel);
@@ -233,6 +239,7 @@ void main() {
     float skin = max(max(skinC, skinIn), max(dark, notCloth));
     zone = max(zone, soft * smoothstep(0.15, 0.45, skin));
   }
+  zone = max(zone, hardNeck);
   cover *= 1.0 - zone;
   // Slivers left between the hard zone and the silhouette (hair just outside
   // the head ellipse) vanish, and no ink is drawn right outside the hard zone.
@@ -250,5 +257,6 @@ void main() {
   float inkKeep = smoothstep(INK_GAP_PX.x, INK_GAP_PX.y, dzPx / pxScale) * (1.0 - smoothstep(0.05, 0.5, zone));
   col = mix(col, uInk, inkEdge * inkKeep);
   col = mix(col, uInk, clamp(OUTLINE_PX + 0.5 - sd, 0.0, 1.0) * inkKeep);
+  col = mix(col, uInk, baseShadow);
   outColor = vec4(col * cover, cover);
 }

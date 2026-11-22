@@ -12,10 +12,12 @@ import halftoneSrc from '../shaders/halftone.glsl?raw';
 import lumStatsFrag from '../shaders/lumstats.frag.glsl?raw';
 import figureFrag from '../shaders/comic_figure.frag.glsl?raw';
 import skinClothSrc from '../shaders/skin_cloth.glsl?raw';
+import neckBaseSrc from '../shaders/neck_base.glsl?raw';
 import { blur9Sigma, halftoneCellPx } from './comicMath.ts';
 import { clothSamplePoints, NO_CLOTH_POINTS } from './clothTone.ts';
 import { headZone } from './headZone.ts';
 import { DEFAULT_LUM_RANGE, lumRangeFromSamples, smoothRange, type LumRange } from './lumStats.ts';
+import { neckStyleFor } from './neckBase.ts';
 import type { FrameState, RenderPass } from './Pass.ts';
 import { LIGHT_DIR } from './SkullPass.ts';
 import { figureStyleFor } from './stalkerMath.ts';
@@ -77,7 +79,7 @@ export class ComicFigurePass implements RenderPass {
     this.ctx = ctx;
     const gl = ctx.gl;
     this.blur = new Program(gl, vert, blurFrag, 'blur9');
-    this.figure = new Program(gl, vert, withIncludes(figureFrag, halftoneSrc, skinClothSrc), 'comic_figure');
+    this.figure = new Program(gl, vert, withIncludes(figureFrag, halftoneSrc, skinClothSrc, neckBaseSrc), 'comic_figure');
     this.lumStats = new Program(gl, vert, lumStatsFrag, 'lumstats');
     this.quad = new Quad(gl);
     this.stats = createTarget(gl, STATS_SIZE, STATS_SIZE);
@@ -204,6 +206,9 @@ export class ComicFigurePass implements RenderPass {
       p.setFloat('uChinB', head.chinB);
     }
     p.setInt('uNeckOn', neck ? 1 : 0);
+    const neckStyle = neckStyleFor(frame.mask);
+    p.setInt('uNeckHard', neckStyle.hard);
+    p.setFloat('uBaseShadow', neckStyle.shadow);
     if (neck) {
       p.setFloat('uNeckA', neck.a);
       p.setFloat('uNeckB', neck.b);
