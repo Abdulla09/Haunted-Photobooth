@@ -1,18 +1,21 @@
 import type { GlContext } from '../gl/GlContext.ts';
 import { MsaaMeshLayer } from '../gl/MsaaMeshLayer.ts';
+import { withIncludes } from '../gl/glslInclude.ts';
 import { Program } from '../gl/Program.ts';
 import type { Target } from '../gl/Targets.ts';
 import pumpkinFrag from '../shaders/pumpkin.frag.glsl?raw';
 import pumpkinVert from '../shaders/pumpkin.vert.glsl?raw';
+import neckBaseSrc from '../shaders/neck_base.glsl?raw';
 import { FACE_FAR, FACE_FOVY_RAD, FACE_NEAR, normalMat3, perspectiveMat4 } from './faceProjection.ts';
+import { HEAD_ZONE, headZone } from './headZone.ts';
 import { loadMaskAsset, PUMPKIN_ASSET_URL, type MaskAsset, type MaskPart } from './maskAsset.ts';
 import { jawAngle, maskFitMatrix } from './maskFit.ts';
 import type { FrameState, RenderPass } from './Pass.ts';
-import { candleFlicker, PUMPKIN_FIT } from './pumpkinMath.ts';
+import { candleFlicker, PUMPKIN_FIT, PUMPKIN_HANG } from './pumpkinMath.ts';
 import { LIGHT_DIR } from './SkullPass.ts';
 
 /** Shader paths: the wall parts (shell, interior, jaw) share one. */
-const PART_ID: Partial<Record<MaskPart['name'], number>> = { shell: 0, interior: 0, jaw: 0, stem: 2, pulp: 3, seeds: 4 };
+const PART_ID: Partial<Record<MaskPart['name'], number>> = { shell: 0, interior: 0, jaw: 0, stem: 2, pulp: 3, seeds: 4, stump: 5 };
 /** Candle position when the header has none, model cm. */
 const DEFAULT_CANDLE: [number, number, number] = [0.6, -5.3, -4.6];
 /** Drip slots in the shader. */
@@ -62,7 +65,7 @@ export class PumpkinPass implements RenderPass {
   init(ctx: GlContext): void {
     this.ctx = ctx;
     const gl = ctx.gl;
-    this.program = new Program(gl, pumpkinVert, pumpkinFrag, 'pumpkin');
+    this.program = new Program(gl, withIncludes(pumpkinVert, neckBaseSrc), withIncludes(pumpkinFrag, neckBaseSrc), 'pumpkin');
     this.layer = new MsaaMeshLayer(gl, 'pumpkin');
     loadMaskAsset(PUMPKIN_ASSET_URL)
       .then((asset) => {
@@ -140,6 +143,18 @@ export class PumpkinPass implements RenderPass {
     const lDrip = p.loc('uDrip[0]');
     if (lDrip) gl.uniform4fv(lDrip, this.drips);
     p.setInt('uDripCount', this.dripCount);
+    // The stump hangs from the neck pivot and ends just over the collar (neckBase.ts), as the figure's hidden neck.
+    p.setFloat('uNeckTop', HEAD_ZONE.neckTop);
+    p.setFloat('uHangRange', PUMPKIN_HANG);
+    p.setFloat('uViewport', [w, h]);
+    const neck = frame.hasSegmenter ? headZone(face)?.neck ?? null : null;
+    p.setInt('uNeckOn', neck ? 1 : 0);
+    if (neck) {
+      p.setFloat('uNeckA', neck.a);
+      p.setFloat('uNeckB', neck.b);
+      p.setFloat('uNeckRb', neck.rb);
+      p.setFloat('uNeckCm', neck.cm);
+    }
     const jaw = jawAngle(frame.face.blend.jawOpen, PUMPKIN_FIT);
     mul3(this.faceNormal, this.fitNormal, this.normalMat);
     gl.uniformMatrix3fv(p.loc('uNormalMat'), false, this.normalMat);
@@ -150,6 +165,7 @@ export class PumpkinPass implements RenderPass {
       const moves = part.name === 'jaw' || part.name === 'pulp' || part.name === 'seeds';
       p.setFloat('uJaw', moves ? jaw : 0);
       p.setInt('uJawByUv', part.name === 'pulp' || part.name === 'seeds' ? 1 : 0);
+      p.setInt('uHang', part.name === 'stump' ? 1 : 0);
       gl.drawElements(gl.TRIANGLES, part.indexCount, gl.UNSIGNED_SHORT, part.firstIndex * 2);
     }
     this.layer.end(target, frame.size);

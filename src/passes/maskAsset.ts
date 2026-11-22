@@ -93,6 +93,7 @@ export type MaskPartName =
   | 'stem'
   | 'pulp'
   | 'seeds'
+  | 'stump'
   | 'leather'
   | 'metal'
   | 'glass'

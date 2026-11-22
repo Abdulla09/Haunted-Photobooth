@@ -30,6 +30,13 @@ export const PUMPKIN_FIT: typeof MASK_FIT = {
   jawMaxRad: (17 * Math.PI) / 180,
 };
 
+/**
+ * The stump under the pumpkin (the asset's last part) hangs from the neck
+ * pivot (neckBase.ts hangPoint): rigid with the head above canonical y
+ * [0] (just under the body), hanging straight down from [1].
+ */
+export const PUMPKIN_HANG: readonly [number, number] = [-9.5, -15];
+
 /** Candle brightness range: flicker multiplies the candle light by a value in [lo, hi]. */
 export const CANDLE_FLICKER: readonly [number, number] = [0.4, 1.0];
 /** About one twos frame in this many the flame gutters (a deep dip). */

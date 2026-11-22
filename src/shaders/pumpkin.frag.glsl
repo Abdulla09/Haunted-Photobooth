@@ -36,6 +36,14 @@ uniform vec3 uFlicker;    // x: brightness, y: sway -1..1, z: phase 0..1
 uniform mat3 uNormalMat;  // model normal -> view normal (face * fit, inverse transpose)
 uniform vec4 uDrip[8];    // x, top y, length, half width (model cm)
 uniform int uDripCount;
+// Stump clip (neck_base.glsl, inserted after the header): the head zone's neck capsule, zone space
+// (top A, bottom B, bottom radius Rb, Cm = 1 cm); uNeckOn = 0 without a segmenter (fade out instead).
+uniform int uNeckOn;
+uniform vec2 uNeckA;
+uniform vec2 uNeckB;
+uniform float uNeckRb;
+uniform float uNeckCm;
+uniform vec2 uViewport;
 in vec3 vNView;
 in vec3 vPosView;
 in vec3 vPosModel;
@@ -44,8 +52,8 @@ in vec2 vUv;
 in float vJaw;
 out vec4 outColor;
 
-const vec3 RIND = vec3(0.710, 0.322, 0.102);      // #B5521A
-const vec3 RIND_DEEP = vec3(0.431, 0.173, 0.055); // #6E2C0E
+const vec3 RIND = vec3(0.824, 0.400, 0.118);      // #D2661E
+const vec3 RIND_DEEP = vec3(0.541, 0.220, 0.071); // #8A3812
 const vec3 OCHRE = vec3(0.58, 0.36, 0.13);        // dull scarred patches
 const vec3 GRIME = vec3(0.27, 0.15, 0.07);
 const vec3 BRUISE_RIM = vec3(0.30, 0.13, 0.07);
@@ -71,10 +79,15 @@ const vec3 STEM_G = vec3(0.21, 0.22, 0.12);
 const vec3 KEY_TINT = vec3(1.0, 0.94, 0.84);
 const vec3 AMB_TINT = vec3(0.92, 0.82, 0.74);
 
+const vec3 STUMP_D = vec3(0.13, 0.07, 0.035);     // dark rotten flesh of the stump
+const vec3 STUMP_F = vec3(0.52, 0.25, 0.08);      // stringy fibres / vine cords
+const vec3 MOON = vec3(0.55, 0.66, 0.90);         // cool moonlit rim from behind
+
 const float WRAP = 0.45;
-const float KEY = 0.62;
-const float AMB_LO = 0.20;
-const float AMB_HI = 0.30;
+const float KEY = 0.72;
+const float AMB_LO = 0.26;
+const float AMB_HI = 0.37;
+const float MOON_RIM = 0.2;
 
 float hash31(vec3 p) {
   p = fract(p * 0.1031);
@@ -122,6 +135,12 @@ vec3 daylight(vec3 n, float ao, float keyK, float ambK) {
   return AMB_TINT * amb * ambK * mix(0.45, 1.0, ao) + KEY_TINT * KEY * keyK * diff * mix(0.45, 1.0, ao);
 }
 
+// Rim weight of the moonlight from behind: grazing view angles, more on the upper side.
+float moonRim(vec3 n, vec3 v) {
+  float f = 1.0 - max(dot(n, v), 0.0);
+  return f * f * f * (0.55 + 0.45 * smoothstep(-0.3, 0.6, n.y));
+}
+
 // Candle light arriving at model point p with model normal nM; wrap 0 = a
 // hard facing term, 1 = almost none (translucent strands).
 vec3 candleAt(vec3 p, vec3 nM, float wrap) {
@@ -161,9 +180,9 @@ vec2 drips(vec3 p) {
 // Rot fields of the skin: x = bruise core, y = bruise rim, z = mould, w = mould colour mix.
 vec4 rot(vec3 p) {
   float b = fbm(p * 0.21 + vec3(3.0, 1.0, 7.0));
-  float core = smoothstep(0.66, 0.8, b);
-  float rim = smoothstep(0.56, 0.67, b) - core;
-  float mpatch = smoothstep(0.50, 0.70, fbm(p * 0.26 + vec3(11.0, 4.0, 2.0)));
+  float core = smoothstep(0.7, 0.84, b);
+  float rim = smoothstep(0.6, 0.71, b) - core;
+  float mpatch = smoothstep(0.56, 0.76, fbm(p * 0.26 + vec3(11.0, 4.0, 2.0)));
   float spots = smoothstep(0.6, 0.76, vnoise(p * 1.4 + 5.0) + 0.3 * (vnoise(p * 6.5) - 0.5));
   float mould = spots * max(mpatch, 0.85 * core);
   return vec4(core, rim, mould, vnoise(p * 0.9 + 17.0));
@@ -206,15 +225,15 @@ vec3 skinColor(vec3 p, vec3 nM, vec3 v, float ao, float rim, float cmPerPx) {
   float fib = vnoise(vec3(p.x * 2.4, p.y * 0.22, p.z * 2.4));
   albedo *= 0.9 + 0.16 * mix(0.5, fib, fade);
   albedo = mix(albedo, RIND_DEEP * 0.85, groove * 0.9);
-  float grime = 0.3 * smoothstep(-4.0, -11.0, p.y) + 0.25 * groove * fbm(p * 0.8 + 3.0);
+  float grime = 0.2 * smoothstep(-4.0, -11.0, p.y) + 0.18 * groove * fbm(p * 0.8 + 3.0);
   albedo = mix(albedo, GRIME, grime);
   albedo = mix(albedo, BRUISE_RIM, 0.75 * r.y);
-  albedo = mix(albedo, BRUISE, 0.92 * r.x);
+  albedo = mix(albedo, BRUISE, 0.82 * r.x);
   float edge = smoothstep(0.6, 1.0, rim) * (0.6 + 0.4 * vnoise(p * 2.0 + 4.0));
   albedo = mix(albedo, ROT_EDGE, 0.65 * edge);
   albedo = mix(albedo, albedo * 0.55 + GRIME * 0.2, 0.7 * dr.y);
   albedo = mix(albedo, DRIP, 0.9 * dr.x);
-  float mould = r.z * (0.6 + 0.4 * vnoise(p * 14.0));
+  float mould = 0.85 * r.z * (0.6 + 0.4 * vnoise(p * 14.0));
   albedo = mix(albedo, mix(MOULD_W, MOULD_G, smoothstep(0.35, 0.7, r.w)), mould);
 
   float dl = dot(n, uLightDir);
@@ -228,6 +247,8 @@ vec3 skinColor(vec3 p, vec3 nM, vec3 v, float ao, float rim, float cmPerPx) {
   float wax = (1.0 - 0.85 * mould) * (1.0 - 0.6 * dirt) * (0.55 + 0.45 * vnoise(p * 1.7 + 8.0));
   float wet = max(max(dr.x, 0.6 * r.x * (1.0 - mould)), 0.5 * edge);
   col += KEY_TINT * ao * (wax * (0.05 * pow(ndh, 12.0) + 0.06 * pow(ndh, 45.0)) + 0.32 * wet * pow(ndh, 70.0));
+  // Cool moonlit rim from behind: the silhouette separates from dark backgrounds.
+  col += MOON * MOON_RIM * moonRim(n, v) * mix(0.6, 1.0, ao) * (1.0 - 0.5 * mould);
   // The candle leaking onto the skin right at the cut edges.
   float r2 = rim * rim;
   col += CANDLE * uFlicker.x * 0.16 * r2 * r2 * r2;
@@ -270,6 +291,37 @@ void main() {
   vec3 nM = normalize(vNModel) * (gl_FrontFacing ? 1.0 : -1.0);
   vec3 v = normalize(-vPosView);
 
+  if (uPart == 5) {
+    // Stump: drawn down to just over the collar (neckBase.ts), a slightly fibrous edge.
+    float alpha, edge = 0.0;
+    if (uNeckOn != 0) {
+      vec2 uv = gl_FragCoord.xy / uViewport;
+      vec2 zp = (uv * 2.0 - 1.0) * vec2(uViewport.x / uViewport.y, 1.0);
+      float sdB = neckLineSd(zp, uNeckA, uNeckB, uNeckRb, BASE_SHOULDER) + BASE_OVERLAP_CM * uNeckCm;
+      sdB += 0.35 * uNeckCm * (vnoise(vec3(p.x * 1.6, 0.0, p.z * 1.6)) - 0.5);
+      alpha = clamp(0.5 + sdB * uViewport.y * 0.5, 0.0, 1.0);
+      edge = 1.0 - smoothstep(0.0, 1.6 * uNeckCm, sdB);
+    } else {
+      alpha = smoothstep(-19.0, -15.5, p.y);
+    }
+    if (alpha <= 0.01) discard;
+    vec3 n = normalize(vNView);
+    float along = clamp(vUv.y, 0.0, 1.0);
+    float ang = atan(p.x, p.z + 3.3);
+    ang += 0.35 * sin(0.23 * p.y + 0.6) + 0.9 * (fbm(p * 0.25) - 0.5);
+    float fib = vnoise(vec3(ang * 7.0 + p.y * 0.2, p.y * 0.3, 0.5));
+    float strands = smoothstep(0.45, 0.8, fib) * (0.6 + 0.4 * vnoise(vec3(ang * 19.0, p.y * 0.6, 3.0)));
+    vec3 albedo = mix(STUMP_D, STUMP_F, 0.75 * strands) * (0.8 + 0.35 * fbm(p * 0.45));
+    albedo = mix(albedo, RIND_DEEP * 0.55, 0.25 * smoothstep(0.55, 0.8, fbm(p * 0.3 + 4.0)));
+    // the underside of the pumpkin shades the top; contact darkening at the collar
+    float shade = mix(0.45, 1.0, smoothstep(0.05, 0.35, along)) * (1.0 - 0.45 * edge);
+    vec3 col = albedo * daylight(n, ao, 0.8, 1.0) * shade;
+    vec3 h = normalize(uLightDir + v);
+    col += KEY_TINT * 0.18 * pow(max(dot(n, h), 0.0), 50.0) * strands * shade; // wet strings
+    col += MOON * MOON_RIM * 0.6 * moonRim(n, v) * shade;
+    outColor = vec4(col * alpha, alpha);
+    return;
+  }
   if (uPart == 2) {
     ao = 0.35 + 0.65 * ao; // the probes see the stem's own deep ridges as crevices
     float fade = 1.0 - smoothstep(0.08, 0.2, cmPerPx);
@@ -282,6 +334,7 @@ void main() {
     vec3 col = albedo * daylight(n, ao, 1.0, 1.0);
     vec3 h = normalize(uLightDir + v);
     col += KEY_TINT * 0.025 * pow(max(dot(n, h), 0.0), 8.0) * ao; // dry, matte
+    col += MOON * MOON_RIM * 0.8 * moonRim(n, v) * ao;
     outColor = vec4(col, 1.0);
     return;
   }

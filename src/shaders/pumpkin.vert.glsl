@@ -20,6 +20,11 @@ uniform mat4 uProj;
 uniform vec3 uHinge;       // jaw hinge, model cm
 uniform float uJaw;        // jaw rotation, radians
 uniform int uJawByUv;      // 1: scale the rotation by aUv.y
+// Stump (uHang = 1): below uHangRange.x (canonical y) it hangs from the neck pivot uNeckTop
+// (canonical cm) without the head's rotation, fully below uHangRange.y (neck_base.glsl neckHang).
+uniform int uHang;
+uniform vec3 uNeckTop;
+uniform vec2 uHangRange;
 out vec3 vNView;    // view-space normal (x right, y up, z toward the viewer)
 out vec3 vPosView;  // view-space position, cm
 out vec3 vPosModel; // model-space position before the jaw rotation, cm
@@ -33,6 +38,13 @@ void main() {
   vec3 p = uHinge + jaw * (aPos - uHinge);
   vec4 pv = uFace * (uFit * vec4(p, 1.0));
   vNView = uFaceNormal * (uFitNormal * (jaw * aNormal));
+  if (uHang == 1) {
+    vec3 pc = (uFit * vec4(p, 1.0)).xyz;
+    float w = 1.0 - smoothstep(uHangRange.y, uHangRange.x, pc.y);
+    pv = vec4(neckHang(uFace, pc, uNeckTop, w), 1.0);
+    vec3 nc = normalize(uFitNormal * aNormal);
+    vNView = mix(normalize(uFaceNormal * nc), nc, w);
+  }
   vPosView = pv.xyz;
   vPosModel = aPos;
   vNModel = aNormal;

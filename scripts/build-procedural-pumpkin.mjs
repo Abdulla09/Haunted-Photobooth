@@ -387,6 +387,35 @@ function stem(x, y, z) {
 
 const scene = (x, y, z) => Math.min(shell(x, y, z), stem(x, y, z));
 
+// ---------------------------------------------------------------- stump
+/**
+ * The rotten stump under the pumpkin, in place of the wearer's neck: a thick
+ * mass of dark, wet, stringy flesh and twisted vine fibres growing out of
+ * the blossom end, flaring toward the collar. Its top is buried in the body
+ * (culled); it runs well below the collar line (the shader clips it at the
+ * shirt's neckline, src/passes/neckBase.ts, and hangs its lower part
+ * upright from the neck pivot). Elliptical (wider than deep), centred under
+ * the head's pivot.
+ */
+const STUMP = { top: [0, -6.5, -3.6], bottom: [0, -23.5, -3.0], r: [6.5, 9.6], flare: [-11.5, -19.5], depth: 0.84 };
+function stump(x, y, z) {
+  const [T, B] = [STUMP.top, STUMP.bottom];
+  const t = clamp((T[1] - y) / (T[1] - B[1]), 0, 1);
+  const cz = mix(T[2], B[2], t);
+  // sagging flesh under the body, a slightly pinched waist, flaring like roots over the collar and the shoulder slopes
+  const f = sstep(STUMP.flare[0], STUMP.flare[1], y);
+  const r = STUMP.r[0] + 0.8 - 0.55 * sstep(-9.5, -12.5, y) + 1.9 * sstep(-12.5, -15.8, y) + (STUMP.r[1] - STUMP.r[0] - 2.15) * sstep(-15.8, -19.8, y);
+  const pz = (z - cz) / mix(STUMP.depth, 0.72, f);
+  // the fibres twist and wander (domain-warped angle)
+  const ang = Math.atan2(x, pz) + 0.35 * Math.sin(0.23 * y + 0.6) + 0.5 * (vnoise(x * 0.3, y * 0.18, z * 0.3) - 0.5);
+  const ridge = Math.abs(Math.sin(5.5 * ang + 0.2 * y));
+  const cord = Math.pow(Math.max(Math.sin(3 * ang - 0.14 * y + 1.3), 0), 5) + 0.8 * Math.pow(Math.max(Math.sin(2 * ang + 0.19 * y + 4.1), 0), 8);
+  // lumpy, uneven rotten flesh: broad bulges and smaller knots
+  const lump = 1.1 * (vnoise(x * 0.2 + 3, y * 0.2, z * 0.2) - 0.5) + 0.5 * (vnoise(x * 0.5, y * 0.5 + 7, z * 0.5) - 0.5) + 0.2 * (vnoise(x * 1.4, y * 0.9, z * 1.4 + 2) - 0.5);
+  const d = (hyp2(x, pz) - r) * 0.8 + 0.5 * (ridge - 0.6) - 0.85 * cord * (0.5 + 0.5 * f) + lump;
+  return Math.max(d, B[1] - y, y - T[1]);
+}
+
 // ---------------------------------------------------------------- mesh
 const t0 = Date.now();
 /** Fine grid for the carved front (z > ZC) and the jaw, coarse for the rest; OVERLAP cm shared. */
@@ -454,6 +483,9 @@ const rawJaw = surfaceNets(jawShell, [BMIN[0], BMIN[1], JAW_BACK - 0.8], [BMAX[0
 console.log('re-oriented', orient(rawJaw, jawShell), 'jaw triangles', ((Date.now() - t0) / 1000).toFixed(1), 's');
 const rawStem = cullHidden(surfaceNets(stem, [-4.8, 3.0, -10.8], [11.6, 15.0, 0.4], H_STEM), outer); // also drops any of the foot inside the hollow
 console.log('re-oriented', orient(rawStem, stem), 'stem triangles');
+const H_STUMP = 0.45;
+const rawStump = cullHidden(surfaceNets(stump, [-12.8, STUMP.bottom[1] - 0.8, -12.8], [12.8, STUMP.top[1] + 0.8, 6.8], H_STUMP), outer); // the top inside the body is dropped
+console.log('re-oriented', orient(rawStump, stump), 'stump triangles');
 
 /** Which surface of the wall a point lies on: 'shell' (outer skin), 'cut' (carving or jaw split) or 'inner'. */
 function surfaceKind(x, y, z) {
@@ -687,6 +719,13 @@ function addGenerated(name, meshes, color) {
 }
 addGenerated('pulp', strands, srgb('#D6913A'));
 addGenerated('seeds', seeds, srgb('#E6D8B0'));
+const headParts = parts.length;
+const headVerts = vbase;
+{
+  const all = (x, y, z) => Math.min(scene(x, y, z), stump(x, y, z));
+  const along = (y) => clamp((STUMP.top[1] - y) / (STUMP.top[1] - STUMP.bottom[1]), 0, 1);
+  addPart('stump', rawStump, rawStump.tris, (x, y, z, nx, ny, nz) => [openness(all, x, y, z, nx, ny, nz), along(y)], srgb('#3A2414'));
+}
 if (vbase >= 65536) throw new Error(`too many vertices for uint16 indices: ${vbase}`);
 
 // ---------------------------------------------------------------- drips
@@ -726,13 +765,19 @@ const candle = r3([0.6, floor[1] + 2.0, -4.6]);
 
 // ---------------------------------------------------------------- write
 const n = vbase, m = allIdx.length;
+/** Bounds of the head (every part but the stump) and of the stump. */
 const bmin = [Infinity, Infinity, Infinity], bmax = [-Infinity, -Infinity, -Infinity];
-for (let v = 0; v < n; v++) for (let c = 0; c < 3; c++) { bmin[c] = Math.min(bmin[c], allPos[v * 3 + c]); bmax[c] = Math.max(bmax[c], allPos[v * 3 + c]); }
+const smin3 = [Infinity, Infinity, Infinity], smax3 = [-Infinity, -Infinity, -Infinity];
+for (let v = 0; v < n; v++) {
+  const [lo, hi] = v < headVerts ? [bmin, bmax] : [smin3, smax3];
+  for (let c = 0; c < 3; c++) { lo[c] = Math.min(lo[c], allPos[v * 3 + c]); hi[c] = Math.max(hi[c], allPos[v * 3 + c]); }
+}
+if (parts.length !== headParts + 1) throw new Error('the stump must be the last part');
 const { bin, layout } = packMaskAsset(allPos, allNor, allUv, allIdx);
 const header = {
   version: 2,
   units: 'cm',
-  note: "Original procedural rotting jack-o'-lantern (SDF + surface nets, scripts/build-procedural-pumpkin.mjs) in canonical face space, +Y up, +Z front. No texture: uv.x = ambient openness 0..1; uv.y on shell / interior / jaw = wall coordinate: skin 0..0.5 (half the edge proximity, 0.5 at the edge of an opening or the jaw crack), cut faces 0.5..1 (outer skin .. inner wall), inner wall 1; stem 0; pulp / seeds = jaw weight 0..1. The jaw part (and the pulp by its weight) rotates about anchors.jawHinge (x axis). jaw.back: the split plane behind the face. drips: [x, top y, length, half width] wet streaks on the front skin. Anchors: the nominal eyes, nose, mouth and chin on the outer skin.",
+  note: "Original procedural rotting jack-o'-lantern (SDF + surface nets, scripts/build-procedural-pumpkin.mjs) in canonical face space, +Y up, +Z front. No texture: uv.x = ambient openness 0..1; uv.y on shell / interior / jaw = wall coordinate: skin 0..0.5 (half the edge proximity, 0.5 at the edge of an opening or the jaw crack), cut faces 0.5..1 (outer skin .. inner wall), inner wall 1; stem 0; pulp / seeds = jaw weight 0..1. The jaw part (and the pulp by its weight) rotates about anchors.jawHinge (x axis). jaw.back: the split plane behind the face. drips: [x, top y, length, half width] wet streaks on the front skin. Anchors: the nominal eyes, nose, mouth and chin on the outer skin. stump (last part): the rotten stump under the body in place of the neck, uv.y = along it (0 top .. 1 bottom), clipped at the shirt's neckline by the shader; bounds cover the head only, stump.bounds the stump.",
   vertexCount: n,
   indexCount: m,
   indexType: 'uint16',
@@ -740,6 +785,7 @@ const header = {
   layout,
   parts,
   bounds: { min: r3(bmin), max: r3(bmax) },
+  stump: { top: STUMP.top, bottom: STUMP.bottom, radius: STUMP.r, bounds: { min: r3(smin3), max: r3(smax3) } },
   wall: WALL,
   candle,
   jaw: { back: JAW_BACK },

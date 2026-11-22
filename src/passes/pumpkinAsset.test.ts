@@ -2,7 +2,9 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseMaskAsset, type MaskAssetHeader } from './maskAsset.ts';
 import { CANONICAL_ANCHORS, fitMaskAnchors, fitPoint, jawAngle, maskFitMatrix, rotateJaw, type V3 as FitV3 } from './maskFit.ts';
-import { CANDLE_DIP_EVERY, candleFlicker, CANDLE_FLICKER, PUMPKIN_FIT } from './pumpkinMath.ts';
+import { HEAD_ZONE } from './headZone.ts';
+import { NECK_BASE } from './neckBase.ts';
+import { CANDLE_DIP_EVERY, candleFlicker, CANDLE_FLICKER, PUMPKIN_FIT, PUMPKIN_HANG } from './pumpkinMath.ts';
 
 /*
  * The original procedural rotting jack-o'-lantern (scripts/build-procedural-pumpkin.mjs)
@@ -15,6 +17,7 @@ type PumpkinHeader = MaskAssetHeader & {
   candle: V3;
   jaw: { back: number };
   drips: [number, number, number, number][];
+  stump: { top: V3; bottom: V3; bounds: { min: V3; max: V3 } };
 };
 
 const header = JSON.parse(readFileSync(new URL('../../public/models/pumpkin.json', import.meta.url), 'utf8')) as PumpkinHeader;
@@ -27,7 +30,9 @@ describe('procedural pumpkin asset', () => {
   const a = header.anchors;
 
   it('parses and stays within the triangle / size budget', () => {
-    expect(asset.indices.length / 3).toBeLessThanOrEqual(110000);
+    expect(asset.indices.length / 3).toBeLessThanOrEqual(115000);
+    const stump = header.parts.find((p) => p.name === 'stump')!;
+    expect(stump.indexCount / 3).toBeLessThanOrEqual(14000);
     expect(raw.byteLength).toBeLessThanOrEqual(2.3 * 1024 * 1024);
   });
 
@@ -44,8 +49,8 @@ describe('procedural pumpkin asset', () => {
     expect(header.wall).toBeLessThanOrEqual(2.8);
   });
 
-  it('has the shell, interior, jaw, stem, pulp and seeds parts, contiguous and covering every index', () => {
-    expect(header.parts.map((p) => p.name)).toEqual(['shell', 'interior', 'jaw', 'stem', 'pulp', 'seeds']);
+  it('has the shell, interior, jaw, stem, pulp, seeds and stump parts, contiguous and covering every index', () => {
+    expect(header.parts.map((p) => p.name)).toEqual(['shell', 'interior', 'jaw', 'stem', 'pulp', 'seeds', 'stump']);
     let next = 0;
     for (const p of header.parts) {
       expect(p.firstIndex).toBe(next);
@@ -193,6 +198,48 @@ describe('procedural pumpkin asset', () => {
     expect(hi[0]).toBeGreaterThan(11);
     expect(lo[1]).toBeLessThan(CANONICAL_ANCHORS.chin[1]);
     expect(hi[2]).toBeGreaterThan(CANONICAL_ANCHORS.noseTip[2]);
+  });
+});
+
+describe('pumpkin stump (in place of the neck)', () => {
+  const asset = parseMaskAsset(header, bin);
+  const part = header.parts.find((p) => p.name === 'stump')!;
+  const verts = new Set<number>();
+  for (let i = part.firstIndex; i < part.firstIndex + part.indexCount; i++) verts.add(asset.indices[i]);
+  const P = (v: number): V3 => [asset.positions[v * 3], asset.positions[v * 3 + 1], asset.positions[v * 3 + 2]];
+  /** Narrowest side (min of the -x and +x extents) of the stump in a 0.6 cm slice at y0. */
+  const halfWidth = (y0: number): number => {
+    let lo = Infinity, hi = -Infinity;
+    for (const v of verts) {
+      const [x, y] = P(v);
+      if (Math.abs(y - y0) > 0.3) continue;
+      lo = Math.min(lo, x);
+      hi = Math.max(hi, x);
+    }
+    return Math.min(-lo, hi);
+  };
+
+  it('grows out of the underside of the body, centred, and runs down past the collar line', () => {
+    const { min, max } = header.stump.bounds;
+    expect(max[1]).toBeLessThan(header.bounds.min[1] + 4.5); // the top is buried in the body
+    expect(Math.abs(min[0] + max[0])).toBeLessThan(2);
+    const collar = HEAD_ZONE.neckTop[1] - HEAD_ZONE.neckLength * HEAD_ZONE.neckLineCentre - NECK_BASE.overlapCm;
+    expect(min[1]).toBeLessThan(collar - 2);
+    expect(PUMPKIN_HANG[0]).toBeLessThan(header.bounds.min[1] + 1); // rigid where it meets the body
+    for (const v of verts) {
+      const w = asset.uvs[v * 2 + 1] / 65535;
+      expect(w).toBeGreaterThanOrEqual(0);
+      expect(w).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('is as wide as the hidden neck everywhere above the collar, flaring toward the shoulders', () => {
+    const { neckTop: top, neckLength: L, neckRadiusTop: ra, neckRadiusBottom: rb } = HEAD_ZONE;
+    for (let t = 0.35; t <= 0.96; t += 0.05) {
+      const y = top[1] - L * t;
+      expect(halfWidth(y)).toBeGreaterThan(ra + (rb - ra) * t - 0.6);
+    }
+    expect(halfWidth(-17.5)).toBeGreaterThan(halfWidth(-12.5) + 1.2);
   });
 });
 

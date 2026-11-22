@@ -1,27 +1,27 @@
 {
  "version": 2,
  "units": "cm",
- "note": "Original procedural rotting jack-o'-lantern (SDF + surface nets, scripts/build-procedural-pumpkin.mjs) in canonical face space, +Y up, +Z front. No texture: uv.x = ambient openness 0..1; uv.y on shell / interior / jaw = wall coordinate: skin 0..0.5 (half the edge proximity, 0.5 at the edge of an opening or the jaw crack), cut faces 0.5..1 (outer skin .. inner wall), inner wall 1; stem 0; pulp / seeds = jaw weight 0..1. The jaw part (and the pulp by its weight) rotates about anchors.jawHinge (x axis). jaw.back: the split plane behind the face. drips: [x, top y, length, half width] wet streaks on the front skin. Anchors: the nominal eyes, nose, mouth and chin on the outer skin.",
- "vertexCount": 50178,
- "indexCount": 293958,
+ "note": "Original procedural rotting jack-o'-lantern (SDF + surface nets, scripts/build-procedural-pumpkin.mjs) in canonical face space, +Y up, +Z front. No texture: uv.x = ambient openness 0..1; uv.y on shell / interior / jaw = wall coordinate: skin 0..0.5 (half the edge proximity, 0.5 at the edge of an opening or the jaw crack), cut faces 0.5..1 (outer skin .. inner wall), inner wall 1; stem 0; pulp / seeds = jaw weight 0..1. The jaw part (and the pulp by its weight) rotates about anchors.jawHinge (x axis). jaw.back: the split plane behind the face. drips: [x, top y, length, half width] wet streaks on the front skin. Anchors: the nominal eyes, nose, mouth and chin on the outer skin. stump (last part): the rotten stump under the body in place of the neck, uv.y = along it (0 top .. 1 bottom), clipped at the shirt's neckline by the shader; bounds cover the head only, stump.bounds the stump.",
+ "vertexCount": 56986,
+ "indexCount": 334377,
  "indexType": "uint16",
  "uvType": "unorm16",
  "layout": {
   "positions": {
    "byteOffset": 0,
-   "byteLength": 602136
+   "byteLength": 683832
   },
   "normals": {
-   "byteOffset": 602136,
-   "byteLength": 602136
+   "byteOffset": 683832,
+   "byteLength": 683832
   },
   "uvs": {
-   "byteOffset": 1204272,
-   "byteLength": 200712
+   "byteOffset": 1367664,
+   "byteLength": 227944
   },
   "indices": {
-   "byteOffset": 1404984,
-   "byteLength": 587916
+   "byteOffset": 1595608,
+   "byteLength": 668754
   }
  },
  "parts": [
@@ -90,6 +90,17 @@
     0.847,
     0.69
    ]
+  },
+  {
+   "name": "stump",
+   "firstIndex": 293958,
+   "indexCount": 40419,
+   "textured": false,
+   "color": [
+    0.227,
+    0.141,
+    0.078
+   ]
   }
  ],
  "bounds": {
@@ -103,6 +114,34 @@
    12.787,
    8.084
   ]
+ },
+ "stump": {
+  "top": [
+   0,
+   -6.5,
+   -3.6
+  ],
+  "bottom": [
+   0,
+   -23.5,
+   -3
+  ],
+  "radius": [
+   6.5,
+   9.6
+  ],
+  "bounds": {
+   "min": [
+    -10.762,
+    -23.5,
+    -11.096
+   ],
+   "max": [
+    9.764,
+    -7.823,
+    4.699
+   ]
+  }
  },
  "wall": 2.5,
  "candle": [
