@@ -5,12 +5,11 @@ import { Program } from '../gl/Program.ts';
 import type { Target } from '../gl/Targets.ts';
 import mummyFrag from '../shaders/mummy.frag.glsl?raw';
 import mummyVert from '../shaders/mummy.vert.glsl?raw';
-import skinClothSrc from '../shaders/skin_cloth.glsl?raw';
-import { clothSamplePoints, NO_CLOTH_POINTS } from './clothTone.ts';
-import { headZone } from './headZone.ts';
+import neckBaseSrc from '../shaders/neck_base.glsl?raw';
+import { HEAD_ZONE, headZone } from './headZone.ts';
 import { FACE_FAR, FACE_FOVY_RAD, FACE_NEAR, normalMat3, perspectiveMat4 } from './faceProjection.ts';
 import { loadMaskAsset, MUMMY_ASSET_URL, parseMummyBinding, type MaskAsset, type MaskPart } from './maskAsset.ts';
-import { buildStrips, GLOW_EYE, liveDeltas, MOUTH, MOUTH_Y, MUMMY_LANDMARKS, NECK_TUCK, NOSE, packStrips, SLIT_EYE, STRIP_CENTER } from './mummyMath.ts';
+import { buildStrips, GLOW_EYE, liveDeltas, MOUTH, MOUTH_Y, MUMMY_HANG, MUMMY_LANDMARKS, MUMMY_NECK_BASE, NOSE, packStrips, SLIT_EYE, STRIP_CENTER } from './mummyMath.ts';
 import type { FrameState, RenderPass } from './Pass.ts';
 import { LIGHT_DIR } from './SkullPass.ts';
 
@@ -32,8 +31,10 @@ const MAX_STRIPS = 32;
  * collapsed nasal cavity, a slit eye, an always-open mouth). Rigid parts
  * bound to landmarks: the glowing eyeball (wearer's left eye) and the rotten
  * upper / lower teeth (the lower row follows the jaw); torn flaps lift off
- * the outline, rigid with the head. The neck tucks under the clothing the
- * camera shows (skin_cloth.glsl test). One draw per part (wrap, loose, eye, teeth) into a 4x
+ * the outline, rigid with the head. The neck flares into a bandaged base over
+ * the collar and the shoulder slopes; it hangs upright from the neck pivot and
+ * ends just over the shirt's crew-neck line, where ComicFigurePass hides the
+ * real neck (neckBase.ts). One draw per part (wrap, loose, eye, teeth) into a 4x
  * MSAA layer with depth. Hair / ear / neck hiding is ComicFigurePass's
  * shared head zone. Draws nothing until the asset has loaded.
  */
@@ -64,7 +65,7 @@ export class MummyPass implements RenderPass {
   init(ctx: GlContext): void {
     this.ctx = ctx;
     const gl = ctx.gl;
-    this.program = new Program(gl, mummyVert, withIncludes(mummyFrag, skinClothSrc), 'mummy');
+    this.program = new Program(gl, withIncludes(mummyVert, neckBaseSrc), withIncludes(mummyFrag, neckBaseSrc), 'mummy');
     this.layer = new MsaaMeshLayer(gl, 'mummy');
     loadMaskAsset(MUMMY_ASSET_URL)
       .then((asset) => {
@@ -163,30 +164,26 @@ export class MummyPass implements RenderPass {
     p.setFloat('uNoseC', [...NOSE.centre, NOSE.spread]);
     p.setFloat('uNoseR', NOSE.radii);
     p.setFloat('uMouthY', MOUTH_Y);
-    p.setFloat('uNeckTuck', NECK_TUCK);
+    p.setFloat('uNeckBase', MUMMY_NECK_BASE);
+    p.setFloat('uNeckTop', HEAD_ZONE.neckTop);
+    p.setFloat('uHangRange', MUMMY_HANG);
     p.setFloat('uViewport', [w, h]);
-    p.setInt('uOccluder', frame.hasSegmenter ? 1 : 0);
-    // Same clothing references as ComicFigurePass / the skull spine (zone space with the output aspect).
+    // The same neck capsule as ComicFigurePass: the base ends where the figure keeps the shirt.
     const neck = frame.hasSegmenter ? headZone(face)?.neck ?? null : null;
-    const lCloth = p.loc('uClothPt[0]');
-    if (lCloth) gl.uniform2fv(lCloth, neck ? clothSamplePoints(neck, w / h) : NO_CLOTH_POINTS);
-    gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D, frame.textures.video);
-    p.setInt('uVideo', 1);
-    gl.activeTexture(gl.TEXTURE2);
-    gl.bindTexture(gl.TEXTURE_2D, frame.textures.mask);
-    p.setInt('uMask', 2);
+    p.setInt('uNeckOn', neck ? 1 : 0);
+    if (neck) {
+      p.setFloat('uNeckA', neck.a);
+      p.setFloat('uNeckB', neck.b);
+      p.setFloat('uNeckRb', neck.rb);
+      p.setFloat('uNeckCm', neck.cm);
+    }
     gl.bindVertexArray(this.vao);
     for (const part of this.parts) {
       p.setInt('uPart', PART_ID[part.name] ?? 0);
       gl.drawElements(gl.TRIANGLES, part.indexCount, gl.UNSIGNED_SHORT, part.firstIndex * 2);
     }
     gl.bindVertexArray(null);
-    gl.bindTexture(gl.TEXTURE_2D, null); // unit 2
-    gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D, null);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.bindTexture(gl.TEXTURE_2D, null); // unit 0 (the deltas)
     this.layer.end(target, frame.size);
   }
 

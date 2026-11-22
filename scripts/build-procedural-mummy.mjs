@@ -180,22 +180,54 @@ function head(x, y, z) {
   return d;
 }
 
-/** Neck: NECK_TOP .. NECK_BOTTOM (centres, cm), elliptical cross-section, half-width wx, half-depth wz (top, bottom). */
-const NECK = { top: [0, -6.5, -4.4], bottom: [0, -21.0, -2.6], wx: [5.4, 5.9], wz: [5.0, 5.4] };
+/**
+ * Neck: NECK_TOP .. NECK_BOTTOM (centres, cm), elliptical cross-section, half-width wx, half-depth
+ * wz (top, bottom), flaring below flare[0] (sternocleidomastoid / trapezius slopes) to the bottom
+ * values by flare[1]; it grows into a shoulder yoke (an ellipsoid: centre, radii), so the bandaged
+ * base spreads over the collar and the shoulder tops (the shader clips it at the shirt's neckline,
+ * src/passes/neckBase.ts, and hangs it upright from the neck pivot).
+ */
+const NECK = { top: [0, -6.5, -4.4], bottom: [0, -24.0, -2.8], wx: [5.9, 10.2], wz: [5.0, 6.6], flare: [-10.5, -18.5] };
+const YOKE = { centre: [0, -23.2, -3.4], radii: [15.5, 5.6, 8.2], k: 2.6 };
 function neck(x, y, z) {
   const [t0, t1] = [NECK.top, NECK.bottom];
   const t = clamp((t0[1] - y) / (t0[1] - t1[1]), 0, 1);
   const cz = t0[2] + (t1[2] - t0[2]) * t;
-  const wx = NECK.wx[0] + (NECK.wx[1] - NECK.wx[0]) * t, wz = NECK.wz[0] + (NECK.wz[1] - NECK.wz[0]) * t;
+  const f = clamp((NECK.flare[0] - y) / (NECK.flare[0] - NECK.flare[1]), 0, 1);
+  const fs = f * f * (3 - 2 * f);
+  const wx = NECK.wx[0] + (NECK.wx[1] - NECK.wx[0]) * fs, wz = NECK.wz[0] + (NECK.wz[1] - NECK.wz[0]) * fs;
   // ellipse distance (scaled, conservative), capped at both ends
   const k = Math.min(wx, wz);
   const r = (Math.hypot(x / wx, (z - cz) / wz) - 1) * k;
   const cap = Math.max(y - t0[1], t1[1] - y);
-  return Math.max(r, cap);
+  const yoke = ellipsoid(x, y, z, ...YOKE.centre, ...YOKE.radii);
+  return Math.max(smin(r * 0.85, yoke, YOKE.k), cap);
 }
 
 const H = 0.3;
-const raw = surfaceNets(head, [-10.4, -21.6, -15.6], [10.4, 16.4, 9.9], H);
+const raw = surfaceNets(head, [-16.2, -24.6, -15.6], [16.2, 16.4, 9.9], H);
+{
+  // The base below the collar is always clipped (under the shirt): drop the yoke's underside and its far bottom.
+  const P = raw.pos, N = raw.nor, keep = [];
+  const hidden = (v) => P[v * 3 + 1] < -21.5 || (P[v * 3 + 1] < -17 && N[v * 3 + 1] < -0.3);
+  for (let t = 0; t < raw.tris.length; t += 3) {
+    const a = raw.tris[t], b = raw.tris[t + 1], c = raw.tris[t + 2];
+    if (!(hidden(a) && hidden(b) && hidden(c))) keep.push(a, b, c);
+  }
+  const remap = new Int32Array(P.length / 3).fill(-1);
+  const pos = [], nor = [];
+  raw.tris = keep.map((v) => {
+    if (remap[v] < 0) {
+      remap[v] = pos.length / 3;
+      pos.push(P[v * 3], P[v * 3 + 1], P[v * 3 + 2]);
+      nor.push(N[v * 3], N[v * 3 + 1], N[v * 3 + 2]);
+    }
+    return remap[v];
+  });
+  raw.pos = new Float32Array(pos);
+  raw.nor = new Float32Array(nor);
+  console.log('base cull', P.length / 3, '->', pos.length / 3);
+}
 
 // ---------------------------------------------------------------- binding
 const MOUTH_Y = -4.28;

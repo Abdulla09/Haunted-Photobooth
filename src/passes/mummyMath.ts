@@ -53,11 +53,19 @@ export const NOSE = { centre: [0, -1.35, 6.3] as V3, radii: [0.55, 1.1, 1.4] as 
 /** The lip line (rest y): the binding splits there, the lower part follows the jaw. */
 export const MOUTH_Y = -4.28;
 /**
- * Neck tuck (rest model y, cm): below .x the neck wrap starts to vanish where
- * the camera shows clothing in front of it, fully below .y; .z .. .w: the
- * wrap's bottom end fades out regardless (under the collar).
+ * Neck base (rest model y, cm): below .x the flared, bandaged base is drawn
+ * down to just over the shirt's crew-neck line (neckBase.ts, the line where
+ * the figure hides the neck); .y unused; without a segmenter it fades out
+ * between .z and .w instead.
  */
-export const NECK_TUCK: readonly [number, number, number, number] = [-10.6, -12.2, -15.8, -18.6];
+export const MUMMY_NECK_BASE: readonly [number, number, number, number] = [-9.5, 0, -15.8, -18.6];
+/** The neck hangs from the neck pivot (neckBase.ts hangPoint): rigid with the head above rest y [0], upright on the shoulders below [1]. */
+export const MUMMY_HANG: readonly [number, number] = [-10.5, -16];
+/** Shoulder strips: extra bands over the flared base (y range, tilt about z, narrowing), crossing the neck bands. */
+export const SHOULDER_BANDS: ReadonlyArray<readonly [number, number, number, number]> = [
+  [-20.2, -15.6, -0.24, 0.1],
+  [-24.5, -19.4, 0.1, 0],
+];
 /** Neck wrap tilt (radians about z): the neck bands spiral down diagonally. */
 export const NECK_TILT = 0.28;
 
@@ -182,7 +190,7 @@ export const BACK_DIAGONALS = 5;
  * The strip list, deterministic for a seed (bottom first): full base wraps
  * around the head and spiralling down the neck, narrowing at the front so the
  * decayed flesh shows between them; partial bands behind the eyes and mouth;
- * hand-placed strips crossing the face at many angles (one slack strip over
+ * two bands over the flared neck base and the shoulders; hand-placed strips crossing the face at many angles (one slack strip over
  * the slit eye); a few random diagonals over the back. Strips later in the
  * list lie on top.
  */
@@ -233,7 +241,8 @@ export function buildStrips(seed = 0x4d554d59): Strip[] {
     // the slack strip over the slit eye: rising toward the outside, drooping in the middle
     across([4.2, 2.3, 4.2], 27, 2.2, 0.8, 0.4),
   ];
-  return [...base, ...back, ...face];
+  const shoulders = SHOULDER_BANDS.map(([lo, hi, tz, nw]) => band(lo, hi, 0, tz, nw));
+  return [...base, ...shoulders, ...back, ...face];
 }
 
 /** Packs strips for the shader: per strip vec4 (n, o), vec4 (u, w), vec4 (a0, a1, sag, narrow). */

@@ -25,9 +25,12 @@ precision highp float;
 // tea stains, stippled dirt speckle. Lighting as the skull: one key light
 // from the upper left, wrapped diffuse, a warm ambient that never goes
 // black, a weak broad sheen.
-// Neck tuck: below uNeckTuck.x the wrap vanishes where the camera shows the
-// clothing in front of it (skin_cloth.glsl), with a contact shadow just above
-// the collar edge; it fades out at its bottom end (uNeckTuck.zw) in any case.
+// Neck base: below uNeckBase.x the flared, bandaged base is drawn down to just
+// over the shirt's crew-neck line (neck_base.glsl, passes/neckBase.ts; the
+// same line where the figure pass hides the neck), with a slightly uneven
+// edge and contact darkening just above it; without a segmenter it fades out
+// over uNeckBase.zw instead. The neck hangs upright from the neck pivot
+// (vertex shader; vHang blends the normals).
 // Output is premultiplied.
 
 #define MAX_STRIPS 32
@@ -44,19 +47,22 @@ uniform vec3 uMouthC, uMouthR;
 uniform vec4 uNoseC;     // centre, spread
 uniform vec3 uNoseR;
 uniform float uMouthY;
-uniform vec4 uNeckTuck;  // rest y: tuck start, full; bottom fade start, end
-uniform sampler2D uVideo;   // camera, top-row-first, unmirrored
-uniform sampler2D uMask;    // person mask, same orientation
+uniform vec4 uNeckBase;     // rest y: clipped at the neckline below .x; (.y unused); fallback fade start, end
 uniform vec2 uViewport;     // target size, px
-uniform int uOccluder;      // 1 when the mask is valid (segmenter)
-uniform vec2 uClothPt[CLOTH_REFS];
+// The head zone's neck capsule, zone space (top A, bottom B, bottom radius Rb, Cm = 1 cm); uNeckOn = 0 without a segmenter.
+uniform int uNeckOn;
+uniform vec2 uNeckA;
+uniform vec2 uNeckB;
+uniform float uNeckRb;
+uniform float uNeckCm;
 in vec3 vNView;
 in vec3 vPosView;
 in vec3 vPosModel;
 in vec3 vNModel;
 in vec2 vUv;
+in float vHang;   // 0 rigid with the head .. 1 hanging upright (normals)
 out vec4 outColor;
-// skinScore / clothRefs / clothMatch / neutralScore: skin_cloth.glsl (inserted after the header).
+// neckLineSd / BASE_*: neck_base.glsl (inserted after the header).
 
 const vec3 LINEN = vec3(0.80, 0.735, 0.60);    // aged linen, warm so it survives the grade's neutral mute
 const vec3 TEA = vec3(0.62, 0.52, 0.37);
@@ -228,15 +234,6 @@ vec3 shade(vec3 nView, vec3 v, vec3 alb, float occ, float sheen) {
   return col;
 }
 
-// 0..1 where the camera shows the clothing at camera uv `vuv` (the skull spine's test).
-float shirtAt(vec2 vuv, vec4 keys[CLOTH_REFS], float kw[CLOTH_REFS], float nRefs) {
-  vec3 c = texture(uVideo, vuv).rgb;
-  float cloth = nRefs > 0.5 ? clothMatch(c, keys, kw) : 1.0;
-  cloth = max(cloth, smoothstep(0.02, 0.08, c.b - c.r));
-  float skinC = skinScore(c) * (1.0 - neutralScore(c) * cloth);
-  return smoothstep(0.35, 0.65, texture(uMask, vuv).r) * cloth * (1.0 - smoothstep(0.25, 0.6, skinC));
-}
-
 // Leathery wrinkle height (cm) of the desiccated flesh.
 float wrinkle(vec3 p) {
   return 0.13 * ridge(p * vec3(0.9, 2.4, 0.9) + 3.0) + 0.06 * ridge(p * 3.1 + 9.0) + 0.02 * vnoise(p * 9.0);
@@ -328,23 +325,20 @@ void main() {
     return;
   }
 
-  // Neck tuck under the clothing.
-  float alpha = smoothstep(uNeckTuck.w, uNeckTuck.z, p.y);
+  // Neck base: down to just over the collar, the same line where the figure hides the neck.
+  float alpha = 1.0;
   float collarShadow = 0.0;
-  if (p.y < uNeckTuck.x && uOccluder != 0) {
-    vec2 uv = gl_FragCoord.xy / uViewport;
-    vec2 vuv = vec2(1.0 - uv.x, 1.0 - uv.y);
-    vec4 keys[CLOTH_REFS];
-    float kw[CLOTH_REFS];
-    clothRefs(uVideo, uMask, uClothPt, keys, kw);
-    float nRefs = 0.0;
-    for (int i = 0; i < CLOTH_REFS; i++) nRefs += kw[i];
-    float tuck = 1.0 - smoothstep(uNeckTuck.y, uNeckTuck.x, p.y);
-    float here = shirtAt(vuv, keys, kw, nRefs);
-    alpha *= 1.0 - here * tuck;
-    float dy = 7.0 / uViewport.y;
-    float below = max(shirtAt(vuv + vec2(0.0, dy), keys, kw, nRefs), shirtAt(vuv + vec2(0.0, 2.0 * dy), keys, kw, nRefs) * 0.7);
-    collarShadow = below * tuck * (1.0 - here);
+  if (p.y < uNeckBase.x) {
+    if (uNeckOn != 0) {
+      vec2 uv = gl_FragCoord.xy / uViewport;
+      vec2 zp = (uv * 2.0 - 1.0) * vec2(uViewport.x / uViewport.y, 1.0);
+      float sdB = neckLineSd(zp, uNeckA, uNeckB, uNeckRb, BASE_SHOULDER) + BASE_OVERLAP_CM * uNeckCm;
+      sdB += 0.3 * uNeckCm * (vnoise(vec3(p.x * 1.3, 0.5, p.z * 1.3)) - 0.5); // a soft, slightly uneven linen edge
+      alpha = clamp(0.5 + sdB * uViewport.y * 0.5, 0.0, 1.0);
+      collarShadow = 1.0 - smoothstep(0.0, 1.4 * uNeckCm, sdB);
+    } else {
+      alpha = smoothstep(uNeckBase.w, uNeckBase.z, p.y);
+    }
   }
   if (alpha <= 0.01) discard;
 
@@ -444,7 +438,8 @@ void main() {
     }
   }
 
-  vec3 n = normalize(uFaceNormal * perturb(nM, g));
+  vec3 nP = perturb(nM, g);
+  vec3 n = normalize(mix(normalize(uFaceNormal * nP), nP, vHang));
   vec3 col = shade(n, v, alb, occ, sheen);
   // the glowing eye lights its surroundings
   float glow = exp(-max(eyeD - uEye.w, 0.0) * 1.1) * step(1.0, p.z) * 0.7;

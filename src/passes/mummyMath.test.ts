@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { FACE_FOVY_RAD } from './faceProjection.ts';
 import type { V3 } from './maskFit.ts';
-import { BACK_DIAGONALS, bindOffset, buildStrips, GLOW_EYE, KEEP_OPEN, liveDeltas, MAX_DELTA_CM, MOUTH, NOSE, packStrips, SLIT_COVERED, SLIT_EYE, stripCovers, topStrip } from './mummyMath.ts';
+import { BACK_DIAGONALS, bindOffset, buildStrips, GLOW_EYE, KEEP_OPEN, liveDeltas, MAX_DELTA_CM, MOUTH, NOSE, packStrips, SHOULDER_BANDS, SLIT_COVERED, SLIT_EYE, stripCovers, topStrip } from './mummyMath.ts';
 
 interface Feat { centre: V3; radii: V3 }
 const header = JSON.parse(readFileSync(new URL('../../public/models/mummy.json', import.meta.url), 'utf8')) as {
@@ -15,7 +15,7 @@ describe('mummy strip field', () => {
   it('is deterministic for a seed and differs between seeds', () => {
     expect(packStrips(buildStrips(7))).toEqual(packStrips(buildStrips(7)));
     expect(packStrips(buildStrips(7))).not.toEqual(packStrips(buildStrips(8)));
-    expect(buildStrips().length).toBe(12 + BACK_DIAGONALS + 8);
+    expect(buildStrips().length).toBe(12 + SHOULDER_BANDS.length + BACK_DIAGONALS + 8);
     expect(buildStrips().length).toBeLessThanOrEqual(32); // the shader's MAX_STRIPS
   });
 

@@ -1,6 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { HEAD_ZONE } from './headZone.ts';
 import { parseMaskAsset, parseMummyBinding, type MaskAssetHeader } from './maskAsset.ts';
+import { buildStrips, MUMMY_HANG, MUMMY_NECK_BASE, topStrip } from './mummyMath.ts';
+import { NECK_BASE } from './neckBase.ts';
 
 /*
  * The original procedural mummy head wrap (scripts/build-procedural-mummy.mjs):
@@ -40,22 +43,48 @@ describe('procedural mummy asset', () => {
     expect(min[1]).toBeLessThan(-14);
   });
 
-  it('has an anatomical neck: ~11-12 cm wide, narrower than the head, widening slightly toward the collar', () => {
-    const widthAt = (y0: number): number => {
-      let lo = Infinity, hi = -Infinity;
-      for (const v of wrapVerts) {
-        const [x, y] = P(v);
-        if (Math.abs(y - y0) > 0.3) continue;
-        lo = Math.min(lo, x);
-        hi = Math.max(hi, x);
-      }
-      return hi - lo;
-    };
-    const upper = widthAt(-13), lower = widthAt(-18);
-    expect(upper).toBeGreaterThan(10.5);
-    expect(lower).toBeLessThan(12.5);
-    expect(lower).toBeGreaterThanOrEqual(upper);
-    expect(upper).toBeLessThan(widthAt(2) - 4);
+  /** Narrowest side (min of the -x and +x extents) of the wrap in a 0.6 cm slice at y0. */
+  const halfWidth = (y0: number): number => {
+    let lo = Infinity, hi = -Infinity;
+    for (const v of wrapVerts) {
+      const [x, y] = P(v);
+      if (Math.abs(y - y0) > 0.3) continue;
+      lo = Math.min(lo, x);
+      hi = Math.max(hi, x);
+    }
+    return Math.min(-lo, hi);
+  };
+
+  it('has a neck narrower than the head that flares into a base over the collar and the shoulder slopes', () => {
+    expect(2 * halfWidth(-11)).toBeLessThan(2 * halfWidth(2) - 3);
+    expect(halfWidth(-16.5)).toBeGreaterThan(halfWidth(-12) + 2);
+    expect(halfWidth(-19.5)).toBeGreaterThan(12); // the shoulder yoke
+    // the base runs down past the collar line (the shader clips it there)
+    const collar = HEAD_ZONE.neckTop[1] - HEAD_ZONE.neckLength * HEAD_ZONE.neckLineCentre - NECK_BASE.overlapCm;
+    expect(header.bounds.min[1]).toBeLessThan(collar - 2);
+    expect(MUMMY_HANG[1]).toBeGreaterThan(collar); // fully upright above the collar
+    expect(MUMMY_NECK_BASE[0]).toBeGreaterThan(MUMMY_HANG[0]);
+  });
+
+  it('is as wide as the hidden neck everywhere above the collar (no gap to the shoulders)', () => {
+    const { neckTop: top, neckLength: L, neckRadiusTop: ra, neckRadiusBottom: rb } = HEAD_ZONE;
+    for (let t = 0.4; t <= 0.96; t += 0.04) {
+      const y = top[1] - L * t;
+      expect(halfWidth(y)).toBeGreaterThan(ra + (rb - ra) * t - 0.6);
+    }
+  });
+
+  it('keeps the base bandaged: the strips cover the flared base', () => {
+    const s = buildStrips();
+    let n = 0, hit = 0;
+    for (const v of wrapVerts) {
+      const p = P(v);
+      if (p[1] > -12 || p[1] < -19) continue;
+      n++;
+      if (topStrip(s, p) >= 0) hit++;
+    }
+    expect(n).toBeGreaterThan(1000);
+    expect(hit / n).toBeGreaterThan(0.9);
   });
 
   const partVerts = (name: string): number[] => {
@@ -69,7 +98,7 @@ describe('procedural mummy asset', () => {
     const loose = partVerts('loose');
     for (const v of loose) expect(P(v)[1]).toBeGreaterThan(-8);
     // some reach well outside the wrap's own outline (sides / crown)
-    const wrapMaxX = Math.max(...[...wrapVerts].map((v) => Math.abs(P(v)[0])));
+    const wrapMaxX = Math.max(...[...wrapVerts].filter((v) => P(v)[1] > -8).map((v) => Math.abs(P(v)[0]))); // the head's outline (not the shoulder yoke)
     expect(loose.some((v) => Math.abs(P(v)[0]) > wrapMaxX - 0.5 && P(v)[1] > -8)).toBe(true);
     expect(loose.length).toBeGreaterThan(6 * 100);
   });
