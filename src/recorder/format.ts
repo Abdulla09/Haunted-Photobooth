@@ -2,12 +2,17 @@ import { CONFIG } from '../app/config';
 
 const pad = (n: number): string => String(n).padStart(2, '0');
 
-/** haunted-photobooth-YYYYMMDD-HHmmss.webm in local time. */
-export function recordingFileName(date: Date): string {
+/** File extension for a recorder mime type ('mp4' for video/mp4..., else 'webm'). */
+export function extensionFor(mimeType: string): 'mp4' | 'webm' {
+  return /^video\/mp4\b/i.test(mimeType.trim()) ? 'mp4' : 'webm';
+}
+
+/** haunted-photobooth-YYYYMMDD-HHmmss.<ext> in local time (default webm). */
+export function recordingFileName(date: Date, ext: 'mp4' | 'webm' = 'webm'): string {
   const y = String(date.getFullYear()).padStart(4, '0');
   return (
     `haunted-photobooth-${y}${pad(date.getMonth() + 1)}${pad(date.getDate())}` +
-    `-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}.webm`
+    `-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}.${ext}`
   );
 }
 

@@ -5,9 +5,12 @@ import {
   LEGACY_BG_EFFECT_KEY,
   loadBackground,
   loadMask,
+  loadPortalOpened,
   MASK_KEY,
+  PORTAL_OPENED_KEY,
   saveBackground,
   saveMask,
+  savePortalOpened,
 } from './scenePref';
 
 function memoryStore(): Pick<Storage, 'getItem' | 'setItem'> {
@@ -80,5 +83,16 @@ describe('scene preferences', () => {
     expect(loadMask(bad)).toBe(DEFAULT_MASK);
     expect(() => saveBackground(bad, 'moonlit')).not.toThrow();
     expect(() => saveMask(bad, 'mummy')).not.toThrow();
+  });
+
+  it('remembers that a portal was opened; false when unknown or storage is blocked', () => {
+    const s = memoryStore();
+    expect(loadPortalOpened(s)).toBe(false);
+    savePortalOpened(s);
+    expect(s.getItem(PORTAL_OPENED_KEY)).toBe('1');
+    expect(loadPortalOpened(s)).toBe(true);
+    expect(loadPortalOpened(null)).toBe(false);
+    expect(loadPortalOpened(bad)).toBe(false);
+    expect(() => savePortalOpened(bad)).not.toThrow();
   });
 });

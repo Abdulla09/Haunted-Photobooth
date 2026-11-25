@@ -58,6 +58,17 @@ export function saveMask(store: WriteStore | null | undefined, id: MaskId): void
   write(store, MASK_KEY, id);
 }
 
+/** '1' once the user has opened a portal (the gesture hint then waits longer). */
+export const PORTAL_OPENED_KEY = 'haunted-photobooth.portalOpened';
+
+export function loadPortalOpened(store: ReadStore | null | undefined): boolean {
+  return read(store, PORTAL_OPENED_KEY) === '1';
+}
+
+export function savePortalOpened(store: WriteStore | null | undefined): void {
+  write(store, PORTAL_OPENED_KEY, '1');
+}
+
 /** window.localStorage, or null where accessing it throws (sandboxed iframes, blocked cookies). */
 export function browserStorage(): Storage | null {
   try {

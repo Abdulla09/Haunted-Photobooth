@@ -1,4 +1,5 @@
 import type { CameraErrorKind } from '../camera/CameraService'
+import { CAMERA_OFF_ICON, RETRY_ICON } from './uiIcons'
 
 const MESSAGES: Record<CameraErrorKind, { title: string; body: string }> = {
   denied: {
@@ -52,10 +53,14 @@ export class PermissionScreen {
 
     this.button = document.createElement('button')
     this.button.type = 'button'
-    this.button.textContent = 'Try again'
+    this.button.className = 'retry-button'
+    this.button.innerHTML = `${RETRY_ICON}<span>Try again</span>`
     this.button.addEventListener('click', () => void this.onTryAgain())
 
-    this.root.append(this.titleEl, this.bodyEl, privacy, this.button)
+    const icon = document.createElement('div')
+    icon.className = 'screen-icon'
+    icon.innerHTML = CAMERA_OFF_ICON
+    this.root.append(icon, this.titleEl, this.bodyEl, privacy, this.button)
     container.appendChild(this.root)
   }
 

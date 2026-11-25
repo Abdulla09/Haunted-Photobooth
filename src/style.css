@@ -1,3 +1,18 @@
+:root {
+  --ink: #0a0a10;
+  --paper: #efe9da;
+  --red: #be121d;
+  --cyan: #22b8d8;
+  --glass: rgba(10, 10, 16, 0.5);
+  --glass-edge: rgba(239, 233, 218, 0.16);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --bar-gap: 16px;
+  --bar-h: 100px;
+  --rec: 80px;
+  --pick: 62px;
+  --opt: 64px;
+}
+
 html,
 body {
   margin: 0;
@@ -7,6 +22,10 @@ body {
   color: #ececea;
   font-family: system-ui, sans-serif;
   overflow: hidden;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: manipulation;
 }
 
 #stage {
@@ -31,23 +50,26 @@ body {
 
 #overlays,
 #screens,
-#record {
+#record,
+#fx {
   position: fixed;
   inset: 0;
   pointer-events: none;
 }
 
-#hint {
-  position: fixed;
-  left: 50%;
-  bottom: 24px;
-  transform: translateX(-50%);
-  padding: 8px 16px;
-  pointer-events: none;
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
-#hint:empty {
-  display: none;
+button {
+  font: inherit;
+  color: inherit;
+  touch-action: manipulation;
 }
 
 /* Full-screen message screens (permission, WebGL2 missing) */
@@ -88,16 +110,49 @@ body {
   opacity: 0.75;
 }
 
+.screen-icon {
+  width: 96px;
+  height: 96px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 8px;
+  border-radius: 50%;
+  color: var(--paper);
+  background: rgba(190, 18, 29, 0.18);
+  box-shadow: 0 0 0 2px rgba(190, 18, 29, 0.55);
+}
+
+.screen-icon .ui-icon {
+  width: 52px;
+  height: 52px;
+}
+
 .screen button {
   margin-top: 8px;
   padding: 10px 24px;
-  font: inherit;
   font-weight: 600;
   color: #ffffff;
   background: #2b2b2f;
   border: 2px solid #c9cacd;
   border-radius: 4px;
   cursor: pointer;
+}
+
+.screen .retry-button {
+  min-height: 52px;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 26px 10px 20px;
+  border: 0;
+  border-radius: 999px;
+  color: var(--ink);
+  background: var(--paper);
+}
+
+.screen .retry-button .ui-icon {
+  width: 24px;
+  height: 24px;
 }
 
 .screen button:focus-visible {
@@ -110,193 +165,395 @@ body {
   cursor: default;
 }
 
-/* Hints: bone icons with a soft charcoal shadow, pulsing, icon only */
+/* ---- Portal gesture hint: two hands framing a glowing portal (no text) ---- */
 #hint {
-  color: #ececea;
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--safe-b) + var(--bar-gap) + var(--bar-h) + 28px);
+  width: min(340px, 48vw);
+  transform: translateX(-50%) scale(0.96);
+  pointer-events: none;
   line-height: 0;
+  opacity: 0;
+  transition: opacity 450ms ease, transform 450ms ease;
 }
 
-#hint .hint-icon {
-  width: 48px;
-  height: 48px;
-  fill: currentColor;
-  filter: drop-shadow(0 1px 1px #2b2b2f) drop-shadow(0 0 6px rgba(43, 43, 47, 0.85));
-  animation: hint-pulse 1.4s ease-in-out infinite;
+#hint.show {
+  opacity: 0.92;
+  transform: translateX(-50%) scale(1);
 }
 
-#hint .sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
+.hint-anim {
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  filter: drop-shadow(0 2px 6px rgba(10, 10, 16, 0.6));
 }
 
-@keyframes hint-pulse {
-  0%, 100% { transform: scale(1); opacity: 0.7; }
-  50% { transform: scale(1.15); opacity: 1; }
+.hint-anim .hh-ink * {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 15;
+  stroke-linecap: round;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  #hint .hint-icon { animation: none; }
+.hint-anim .hh-ink .hh-palm {
+  fill: var(--ink);
+  stroke-width: 6;
 }
-/* Debug overlay */
-.debug-canvas {
+
+.hint-anim .hh-skin * {
+  fill: none;
+  stroke: var(--paper);
+  stroke-width: 10;
+  stroke-linecap: round;
+}
+
+.hint-anim .hh-skin .hh-palm {
+  fill: var(--paper);
+  stroke-width: 1;
+}
+
+.hint-anim .hh-skin .hh-crease {
+  stroke: rgba(10, 10, 16, 0.35);
+  stroke-width: 1.6;
+}
+
+.hint-anim .hp-fill {
+  fill: rgba(255, 210, 30, 0.16);
+}
+
+.hint-anim .hp-core,
+.hint-anim .hp-red,
+.hint-anim .hp-cyan {
+  fill: none;
+  stroke-width: 3;
+}
+
+.hint-anim .hp-core {
+  stroke: #ffffff;
+}
+
+.hint-anim .hp-red {
+  stroke: var(--red);
+  opacity: 0.85;
+}
+
+.hint-anim .hp-cyan {
+  stroke: var(--cyan);
+  opacity: 0.85;
+}
+
+/* 3.2 s loop: hands start together, pull apart to the corners, the portal grows and glows, hold, fade. */
+.hint-anim .hint-hand {
+  animation: hint-hand 3.2s cubic-bezier(0.45, 0, 0.3, 1) infinite;
+}
+
+.hint-anim .hint-portal {
+  transform-box: view-box;
+  transform-origin: 120px 85px;
+  animation: hint-portal 3.2s cubic-bezier(0.45, 0, 0.3, 1) infinite;
+}
+
+@keyframes hint-hand {
+  0%, 8% { transform: translate(60px, -40px); opacity: 0; }
+  16% { opacity: 1; }
+  52%, 84% { transform: translate(0, 0); opacity: 1; }
+  100% { transform: translate(0, 0); opacity: 0; }
+}
+
+@keyframes hint-portal {
+  0%, 22% { transform: scale(0.2); opacity: 0; }
+  52% { transform: scale(1); opacity: 0.6; }
+  60%, 84% { transform: scale(1); opacity: 1; }
+  100% { transform: scale(1); opacity: 0; }
+}
+
+/* ---- Bottom control bar: background picker | record | mask picker ---- */
+.control-bar {
   position: fixed;
-  pointer-events: none;
-}
-
-.debug-canvas[hidden],
-.debug-stats[hidden] {
-  display: none;
-}
-
-.debug-stats {
-  position: fixed;
-  top: 8px;
-  left: 8px;
-  margin: 0;
-  padding: 6px 8px;
-  font: 12px/1.4 ui-monospace, monospace;
-  color: #c9cacd;
-  background: rgba(14, 14, 16, 0.7);
-  pointer-events: none;
-}
-
-/* Record button (HTML, outside the Output_Canvas) */
-.record-wrap {
-  position: fixed;
-  top: 16px;
-  right: 16px;
+  left: 50%;
+  bottom: calc(var(--safe-b) + var(--bar-gap));
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  height: var(--bar-h);
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 6px;
+  align-items: center;
+  gap: 30px;
+  padding: 0 22px;
+  border-radius: 999px;
+  background: var(--glass);
+  border: 1px solid var(--glass-edge);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  backdrop-filter: blur(16px) saturate(1.4);
   pointer-events: auto;
 }
 
-.record-button {
-  width: 56px;
-  height: 56px;
-  padding: 0;
+.bar-slot {
   display: grid;
   place-items: center;
-  background: #2b2b2f;
-  border: 2px solid #55565c;
-  border-radius: 50%;
-  cursor: pointer;
 }
 
-.record-button:focus-visible {
-  outline: 2px solid #ffffff;
-  outline-offset: 2px;
+.record-wrap {
+  display: grid;
+  place-items: center;
+}
+
+.ctl-button,
+.record-button,
+.picker-option,
+.preview-button {
+  -webkit-appearance: none;
+  appearance: none;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  cursor: pointer;
+  transition: transform 140ms ease, box-shadow 140ms ease, background-color 140ms ease;
+}
+
+.ctl-button:active,
+.record-button:active,
+.picker-option:active,
+.preview-button:active {
+  transform: scale(0.9);
+}
+
+.ctl-button:focus-visible,
+.record-button:focus-visible,
+.picker-option:focus-visible,
+.preview-button:focus-visible {
+  outline: 3px solid var(--cyan);
+  outline-offset: 3px;
+}
+
+/* Record: paper ring, red dot; counting = dimmed dot; recording = red stop square + elapsed ring. */
+.record-button {
+  position: relative;
+  width: var(--rec);
+  height: var(--rec);
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: transparent;
 }
 
 .record-button:disabled {
   cursor: default;
+  opacity: 0.4;
 }
 
 .record-icon {
   width: 100%;
   height: 100%;
+  overflow: visible;
 }
 
 .record-track {
-  fill: none;
-  stroke: #8e8f94;
-  stroke-width: 5;
+  fill: rgba(10, 10, 16, 0.35);
+  stroke: var(--paper);
+  stroke-width: 4.5;
 }
 
 .record-ring {
   fill: none;
-  stroke: #ffffff;
-  stroke-width: 5;
+  stroke: var(--red);
+  stroke-width: 4.5;
   stroke-linecap: round;
-  stroke-dashoffset: 0;
+  stroke-dashoffset: var(--ring-c, 182);
   opacity: 0;
 }
 
 .record-dot {
-  fill: #e5262f;
+  fill: var(--red);
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: rx 180ms ease, transform 180ms ease, fill 180ms ease;
+}
+
+.record-button.counting .record-dot {
+  transform: scale(0.82);
+  fill: #7d1218;
+}
+
+.record-button.recording .record-dot {
+  transform: scale(0.55);
+  rx: 7px;
+}
+
+.record-button.recording .record-track {
+  stroke: rgba(239, 233, 218, 0.35);
 }
 
 .record-button.recording .record-ring {
   opacity: 1;
-  animation: record-drain var(--ring-ms, 5000ms) linear forwards;
+  animation: record-fill var(--ring-ms, 15000ms) linear forwards;
 }
 
-@keyframes record-drain {
-  from { stroke-dashoffset: 0; }
-  to { stroke-dashoffset: var(--ring-c, 163); }
+@keyframes record-fill {
+  from { stroke-dashoffset: var(--ring-c, 182); }
+  to { stroke-dashoffset: 0; }
 }
 
-/* Scene pickers: round charcoal buttons below the record button, each with a
-   horizontal popout strip of round icon options to its left. */
+/* Invite: a soft red halo while the portal is open. */
+.record-button.invite:not(.recording):not(.counting)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  pointer-events: none;
+  animation: record-invite 1.6s ease-out infinite;
+}
+
+@keyframes record-invite {
+  0% { box-shadow: 0 0 0 0 rgba(190, 18, 29, 0.7); }
+  100% { box-shadow: 0 0 0 18px rgba(190, 18, 29, 0); }
+}
+
+/* Picker buttons: the current choice as a round thumbnail with a kind badge. */
 .picker {
   position: relative;
-  margin-top: 4px;
 }
 
 .ctl-button {
-  width: 56px;
-  height: 56px;
-  padding: 0;
-  display: grid;
-  place-items: center;
-  background: #2b2b2f;
-  border: 2px solid #55565c;
+  position: relative;
+  width: var(--pick);
+  height: var(--pick);
   border-radius: 50%;
-  cursor: pointer;
+  background: #1c1c24;
+  box-shadow: 0 0 0 2px rgba(239, 233, 218, 0.55);
 }
 
 .ctl-button.open {
-  border-color: #ececea;
+  box-shadow: 0 0 0 3px var(--paper);
 }
 
-.ctl-button:focus-visible,
-.picker-option:focus-visible {
-  outline: 2px solid #ffffff;
-  outline-offset: 2px;
+.picker-face {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  overflow: hidden;
+}
+
+.picker-badge {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--ink);
+  box-shadow: 0 0 0 2px rgba(239, 233, 218, 0.55);
+}
+
+.picker-badge .pk-icon {
+  width: 22px;
+  height: 22px;
+}
+
+.picker-badge .pk-s {
+  stroke-width: 5;
+}
+
+/* Option picture: SVG fallback icon underneath, thumbnail / live frame on top. */
+.pk-visual {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(circle at 50% 38%, #34507f 0%, #0b1530 72%);
+}
+
+.pk-visual > .pk-icon {
+  width: 82%;
+  height: 82%;
+}
+
+.pk-thumb {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.pk-thumb[hidden] {
+  display: none;
+}
+
+/* Carousel of options just above the bar (one open at a time). */
+.carousel-host {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: calc(var(--safe-b) + var(--bar-gap) + var(--bar-h) + 14px);
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
 }
 
 .picker-pop {
-  position: absolute;
-  top: 50%;
-  right: calc(100% + 10px);
-  transform: translateY(-50%);
+  box-sizing: border-box;
+  max-width: calc(100vw - 32px);
   display: flex;
   flex-direction: row;
-  gap: 6px;
-  padding: 5px;
-  background: rgba(30, 30, 34, 0.92);
-  border: 2px solid #55565c;
-  border-radius: 34px;
+  gap: 14px;
+  padding: 12px 16px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+  border-radius: 999px;
+  background: var(--glass);
+  border: 1px solid var(--glass-edge);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  backdrop-filter: blur(16px) saturate(1.4);
+  pointer-events: auto;
+  animation: pop-in 180ms ease-out;
+}
+
+.picker-pop::-webkit-scrollbar {
+  display: none;
 }
 
 .picker-pop[hidden] {
   display: none;
 }
 
+@keyframes pop-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+
 .picker-option {
-  width: 52px;
-  height: 52px;
-  padding: 0;
-  display: grid;
-  place-items: center;
-  background: #2b2b2f;
-  border: 2px solid transparent;
+  position: relative;
+  flex: 0 0 auto;
+  width: var(--opt);
+  height: var(--opt);
+  margin: 4px;
   border-radius: 50%;
-  cursor: pointer;
+  overflow: hidden;
+  scroll-snap-align: center;
+  background: #1c1c24;
+  box-shadow: 0 0 0 1.5px rgba(239, 233, 218, 0.3);
 }
 
 .picker-option:hover {
-  background: #3a3b40;
+  box-shadow: 0 0 0 2px rgba(239, 233, 218, 0.7);
 }
 
 .picker-option.selected {
-  background: #45464d;
-  border-color: #ffffff;
+  transform: scale(1.08);
+  box-shadow: 0 0 0 4px var(--paper), 0 0 14px rgba(239, 233, 218, 0.45);
+}
+
+.picker-option.selected:active {
+  transform: scale(0.96);
 }
 
 .pk-icon {
@@ -321,13 +578,202 @@ body {
   fill: #ececea;
 }
 
-.record-message {
-  max-width: 260px;
-  font-size: 13px;
-  color: #c9cacd;
-  text-align: right;
+/* ---- Countdown: big comic numeral in a ticking ring, centre screen ---- */
+.countdown {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  width: min(44vmin, 300px);
+  height: min(44vmin, 300px);
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  pointer-events: none;
 }
 
-.record-message:empty {
+.countdown[hidden] {
   display: none;
+}
+
+.countdown-ring {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.cd-track {
+  fill: rgba(10, 10, 16, 0.35);
+  stroke: rgba(239, 233, 218, 0.25);
+  stroke-width: 6;
+}
+
+.cd-tick {
+  fill: none;
+  stroke: var(--paper);
+  stroke-width: 6;
+  stroke-linecap: round;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+}
+
+.countdown.tick .cd-tick {
+  animation: cd-ring 1s linear forwards;
+}
+
+.countdown-num {
+  position: relative;
+  font-family: Impact, 'Arial Black', 'Helvetica Neue', system-ui, sans-serif;
+  font-weight: 900;
+  font-size: min(30vmin, 200px);
+  line-height: 1;
+  color: var(--paper);
+  -webkit-text-stroke: 4px var(--ink);
+  paint-order: stroke fill;
+  text-shadow: -5px 0 0 rgba(190, 18, 29, 0.9), 5px 0 0 rgba(34, 184, 216, 0.9), 0 8px 0 var(--ink);
+}
+
+.countdown.tick .countdown-num {
+  animation: cd-pop 1s cubic-bezier(0.2, 0.9, 0.3, 1.2) forwards;
+}
+
+@keyframes cd-ring {
+  from { stroke-dashoffset: 100; }
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes cd-pop {
+  0% { transform: scale(1.6) rotate(-6deg); opacity: 0; }
+  18% { transform: scale(1) rotate(0); opacity: 1; }
+  80% { transform: scale(0.94); opacity: 1; }
+  100% { transform: scale(0.8); opacity: 0.2; }
+}
+
+/* White flash as recording starts. */
+.flash {
+  position: fixed;
+  inset: 0;
+  background: #ffffff;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.flash.go {
+  animation: flash 380ms ease-out;
+}
+
+@keyframes flash {
+  0% { opacity: 0.85; }
+  100% { opacity: 0; }
+}
+
+/* ---- Preview of a finished clip with share / save / discard ---- */
+.preview {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--safe-b) + var(--bar-gap) + var(--bar-h) + 18px);
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  width: min(360px, calc(100vw - 32px));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 24px;
+  background: var(--glass);
+  border: 1px solid var(--glass-edge);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  backdrop-filter: blur(16px) saturate(1.4);
+  pointer-events: auto;
+  animation: pop-in 200ms ease-out;
+}
+
+.preview[hidden] {
+  display: none;
+}
+
+.preview-video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: 14px;
+  background: var(--ink);
+}
+
+.preview-actions {
+  display: flex;
+  justify-content: center;
+  gap: 22px;
+}
+
+.preview-button {
+  width: 56px;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--ink);
+  background: var(--paper);
+}
+
+.preview-button .ui-icon {
+  width: 26px;
+  height: 26px;
+}
+
+.preview-button.preview-discard {
+  color: var(--paper);
+  background: rgba(239, 233, 218, 0.12);
+  box-shadow: inset 0 0 0 2px rgba(239, 233, 218, 0.4);
+}
+
+/* Small screens / phones: tighter bar. */
+@media (max-width: 520px), (max-height: 520px) {
+  :root {
+    --bar-h: 84px;
+    --rec: 68px;
+    --pick: 54px;
+    --opt: 56px;
+    --bar-gap: 10px;
+  }
+  .control-bar {
+    gap: 22px;
+    padding: 0 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hint-anim .hint-hand,
+  .hint-anim .hint-portal,
+  .record-button.invite::after,
+  .countdown.tick .countdown-num,
+  .picker-pop,
+  .preview {
+    animation: none !important;
+  }
+}
+
+/* Debug overlay */
+.debug-canvas {
+  position: fixed;
+  pointer-events: none;
+}
+
+.debug-canvas[hidden],
+.debug-stats[hidden] {
+  display: none;
+}
+
+.debug-stats {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  margin: 0;
+  padding: 6px 8px;
+  font: 12px/1.4 ui-monospace, monospace;
+  color: #c9cacd;
+  background: rgba(14, 14, 16, 0.7);
+  pointer-events: none;
 }

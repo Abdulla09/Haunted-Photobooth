@@ -1,7 +1,7 @@
 /** Central constants: timings, sizes, counts. */
 export const CONFIG = {
-  /** Recording */
-  RECORD_DURATION_MS: 5000,
+  /** Recording: maximum clip length (the stop button ends it earlier) */
+  RECORD_DURATION_MS: 15000,
   /** Output canvas max width (px) */
   MAX_CANVAS_WIDTH: 1280,
   /** Segmentation mask side (px) */

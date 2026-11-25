@@ -15,6 +15,8 @@ import { Pipeline } from '../passes/Pipeline'
 import { twosIndex } from '../passes/twos'
 import { PortalController } from '../portal/PortalController'
 import { Recorder } from '../recorder/Recorder'
+import { ControlBar } from '../ui/ControlBar'
+import { RecordingPreview } from '../ui/RecordingPreview'
 import { DebugOverlay } from '../ui/DebugOverlay'
 import { Hints } from '../ui/Hints'
 import { RecordButton } from '../ui/RecordButton'
@@ -27,7 +29,15 @@ import {
   MASK_OPTIONS,
   MASK_PICKER_LABEL,
 } from '../ui/scenePickers'
-import { browserStorage, loadBackground, loadMask, saveBackground, saveMask } from '../ui/scenePref'
+import {
+  browserStorage,
+  loadBackground,
+  loadMask,
+  loadPortalOpened,
+  saveBackground,
+  saveMask,
+  savePortalOpened,
+} from '../ui/scenePref'
 import { PermissionScreen } from '../ui/PermissionScreen'
 import { WebGLMissingScreen } from '../ui/WebGLMissingScreen'
 import { CONFIG } from './config'
@@ -53,7 +63,9 @@ export class App {
   private readonly overlays = byId('overlays')
   private readonly screens = byId('screens')
 
-  private readonly hints = new Hints(byId('hint'))
+  private readonly hints = new Hints(byId('hint'), loadPortalOpened(browserStorage()), () =>
+    savePortalOpened(browserStorage()),
+  )
   private readonly gestures = new GestureDetector()
   private readonly portal = new PortalController()
   private readonly handSlot = new LatestSlot<HandResult>()
@@ -66,6 +78,9 @@ export class App {
   private debug: DebugOverlay | null = null
   private inference: InferenceScheduler | null = null
   private recorder: Recorder | null = null
+  private recordButton: RecordButton | null = null
+  private preview: RecordingPreview | null = null
+  private readonly pickers = new PickerGroup()
   private permission: PermissionScreen | null = null
 
   private videoTex: WebGLTexture | null = null
@@ -119,12 +134,16 @@ export class App {
     GlState.applyBaseline(gl)
     this.debug = new DebugOverlay(this.overlays, this.canvas)
     this.recorder = new Recorder(this.canvas)
-    const recordButton = new RecordButton(byId('record'), this.recorder)
-    const pickers = new PickerGroup()
-    this.bgPicker = new ScenePicker(BACKGROUND_PICKER_LABEL, BACKGROUND_BUTTON_ICON, BACKGROUND_OPTIONS, this.background, (id) => this.setBackground(id), pickers)
-    this.maskPicker = new ScenePicker(MASK_PICKER_LABEL, MASK_BUTTON_ICON, MASK_OPTIONS, this.mask, (id) => this.setMask(id), pickers)
-    recordButton.addControl(this.bgPicker.root)
-    recordButton.addControl(this.maskPicker.root)
+    const bar = new ControlBar(byId('record'))
+    const fx = byId('fx')
+    this.recordButton = new RecordButton(bar.centre, fx, this.recorder)
+    this.preview = new RecordingPreview(fx)
+    this.recorder.onResult((rec) => this.preview?.show(rec))
+    const env = { host: bar.carousel, paintLive: (c: HTMLCanvasElement) => this.paintLive(c) }
+    this.bgPicker = new ScenePicker(BACKGROUND_PICKER_LABEL, BACKGROUND_BUTTON_ICON, BACKGROUND_OPTIONS, this.background, (id) => this.setBackground(id), this.pickers, env)
+    this.maskPicker = new ScenePicker(MASK_PICKER_LABEL, MASK_BUTTON_ICON, MASK_OPTIONS, this.mask, (id) => this.setMask(id), this.pickers, env)
+    bar.left.appendChild(this.bgPicker.root)
+    bar.right.appendChild(this.maskPicker.root)
 
     this.permission = new PermissionScreen(
       this.screens,
@@ -163,13 +182,44 @@ export class App {
   }
 
   private handleKey(e: KeyboardEvent): void {
-    if (e.code === 'KeyD' && !e.repeat) {
+    const plain = !e.ctrlKey && !e.metaKey && !e.altKey
+    const onControl = e.target instanceof HTMLButtonElement || e.target instanceof HTMLInputElement
+    if (e.key === 'Escape') {
+      if (e.defaultPrevented) return
+      // Innermost first: a picker carousel, the preview, then a running countdown.
+      if (this.pickers.closeAll() || this.closePreview() || this.recordButton?.cancel()) e.preventDefault()
+      return
+    }
+    if (this.preview?.isOpen) return
+    if ((e.code === 'KeyR' || (e.code === 'Space' && !onControl)) && !e.repeat && plain && !e.shiftKey) {
+      e.preventDefault()
+      this.recordButton?.press()
+    } else if (e.code === 'KeyD' && !e.repeat) {
       this.debug?.toggle()
     } else if (e.code === 'KeyB' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
       this.setBackground(cycleId(BACKGROUND_IDS, this.background, e.shiftKey ? -1 : 1))
     } else if (e.code === 'KeyM' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
       this.setMask(cycleId(MASK_IDS, this.mask, e.shiftKey ? -1 : 1))
     }
+  }
+
+  private closePreview(): boolean {
+    if (!this.preview?.isOpen) return false
+    this.preview.close()
+    return true
+  }
+
+  /** Mirrored centre-square camera frame for the live picker thumbnail (Plain room). */
+  private paintLive(c: HTMLCanvasElement): boolean {
+    const v = this.camera.video
+    if (v.videoWidth <= 0 || v.readyState < 2) return false
+    const g = c.getContext('2d')
+    if (!g) return false
+    const s = Math.min(v.videoWidth, v.videoHeight)
+    g.setTransform(-1, 0, 0, 1, c.width, 0)
+    g.drawImage(v, (v.videoWidth - s) / 2, (v.videoHeight - s) / 2, s, s, 0, 0, c.width, c.height)
+    g.setTransform(1, 0, 0, 1, 0, 0)
+    return true
   }
 
   /** Selects the comic background (takes effect on the next frame). */
@@ -239,7 +289,13 @@ export class App {
     const hands = selectHands(hand.value, nowMs, this.inference?.hasHands ?? false, HAND_STALE_MS)
     const gesture = this.gestures.update(hands, nowMs)
     const view = this.portal.update({ gestureActive: gesture.active, hands, nowMs })
-    this.hints.setPortalState(view.state)
+    this.hints.update({
+      nowMs,
+      portal: view.state,
+      handsVisible: hands.length > 0,
+      busy: (this.recordButton?.busy ?? false) || this.pickers.anyOpen || (this.preview?.isOpen ?? false),
+    })
+    this.recordButton?.setInvite(view.state === 'open')
 
     if (mask.value && mask.version !== this.lastMaskVersion) {
       this.lastMaskVersion = mask.version
@@ -346,6 +402,8 @@ export class App {
     window.removeEventListener('resize', this.onResize)
     window.removeEventListener('pagehide', this.onPageHide)
     this.recorder?.dispose()
+    this.recordButton?.dispose()
+    this.preview?.dispose()
     this.bgPicker?.dispose()
     this.maskPicker?.dispose()
     this.inference?.stop()

@@ -1,7 +1,8 @@
 import { CONFIG } from '../app/config';
-import { recordingFileName, remainingSeconds } from './format';
+import { extensionFor, recordingFileName, remainingSeconds } from './format';
 
-const CODECS = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
+// WebM first; MP4 for Safari (iPad), whose MediaRecorder may not do WebM.
+const CODECS = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm', 'video/mp4;codecs=avc1', 'video/mp4'];
 const BITRATE = 5_000_000;
 const MIN_FRAME_INTERVAL_MS = 33;
 const TICK_MS = 250;
@@ -17,6 +18,28 @@ export interface RecorderState {
 
 type Listener = (state: RecorderState) => void;
 
+/** A finished recording, kept in memory until the user shares, saves or discards it. */
+export interface Recording {
+  blob: Blob;
+  mimeType: string;
+  fileName: string;
+}
+
+type ResultListener = (rec: Recording) => void;
+
+/** Downloads lob as ileName (an object URL on a temporary link; nothing is uploaded). */
+export function downloadBlob(blob: Blob, fileName: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  a.style.display = 'none';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 /** Picks the preferred supported WebM mime type, or null when unsupported. */
 export function pickMimeType(): string | null {
   if (typeof MediaRecorder === 'undefined') return null;
@@ -27,12 +50,14 @@ export function pickMimeType(): string | null {
 }
 
 /**
- * Records the Output_Canvas only (never DOM overlays) to an in-memory WebM and
- * downloads it locally. Nothing is uploaded.
+ * Records the Output_Canvas only (never DOM overlays) to an in-memory WebM /
+ * MP4. A finished file goes to the onResult listeners (the preview), or is
+ * downloaded when there are none. Nothing is uploaded.
  */
 export class Recorder {
   private readonly canvas: HTMLCanvasElement;
   private readonly listeners = new Set<Listener>();
+  private readonly resultListeners = new Set<ResultListener>();
   private recorder: MediaRecorder | null = null;
   private track: CanvasCaptureMediaStreamTrack | null = null;
   private chunks: Blob[] = [];
@@ -70,6 +95,12 @@ export class Recorder {
   onChange(fn: Listener): () => void {
     this.listeners.add(fn);
     return () => this.listeners.delete(fn);
+  }
+
+  /** Receives each finished recording (instead of the automatic download). */
+  onResult(fn: ResultListener): () => void {
+    this.resultListeners.add(fn);
+    return () => this.resultListeners.delete(fn);
   }
 
   start(): void {
@@ -133,9 +164,11 @@ export class Recorder {
       }
     }
     this.listeners.clear();
+    this.resultListeners.clear();
   }
 
-  private stop(): void {
+  /** Ends the recording early; the file is produced as on the time limit. */
+  stop(): void {
     const rec = this.recorder;
     if (rec && rec.state !== 'inactive') {
       try {
@@ -153,15 +186,9 @@ export class Recorder {
     try {
       const blob = new Blob(chunks, { type: mimeType });
       if (blob.size === 0) throw new Error('empty');
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = recordingFileName(new Date());
-      a.style.display = 'none';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
+      const rec: Recording = { blob, mimeType, fileName: recordingFileName(new Date(), extensionFor(mimeType)) };
+      if (this.resultListeners.size > 0) for (const fn of this.resultListeners) fn(rec);
+      else downloadBlob(blob, rec.fileName);
       this.set({ status: 'idle', remaining: 0, message: '' });
     } catch {
       this.fail('Could not save the recording');
