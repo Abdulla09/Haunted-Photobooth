@@ -4,7 +4,7 @@ import { BACKGROUND_IDS, cycleId, isBackgroundId, isMaskId, MASK_IDS } from './s
 
 describe('scene options', () => {
   it('B cycles the backgrounds in picker order, plain room last, then wraps', () => {
-    expect(BACKGROUND_IDS).toEqual(['sunburst', 'moonlit', 'graveyard', 'hellfire', 'cursedTv', 'bloodRed', 'plainRoom']);
+    expect(BACKGROUND_IDS).toEqual(['sunburst', 'moonlit', 'graveyard', 'hellfire', 'cursedTv', 'plainRoom']);
     const seen: string[] = [];
     let id: (typeof BACKGROUND_IDS)[number] = 'plainRoom';
     for (let i = 0; i < BACKGROUND_IDS.length + 1; i++) {
@@ -15,11 +15,10 @@ describe('scene options', () => {
   });
 
   it('M cycles the masks, skull first', () => {
-    expect(MASK_IDS).toEqual(['skull', 'pumpkin', 'plague', 'mummy', 'stalker']);
+    expect(MASK_IDS).toEqual(['skull', 'pumpkin', 'plague', 'mummy']);
     expect(cycleId(MASK_IDS, 'skull')).toBe('pumpkin');
-    expect(cycleId(MASK_IDS, 'mummy')).toBe('stalker');
-    expect(cycleId(MASK_IDS, 'stalker')).toBe('skull');
-    expect(cycleId(MASK_IDS, 'skull', -1)).toBe('stalker');
+    expect(cycleId(MASK_IDS, 'mummy')).toBe('skull');
+    expect(cycleId(MASK_IDS, 'skull', -1)).toBe('mummy');
   });
 
   it('cycling forward n times returns to the start; back undoes forward', () => {

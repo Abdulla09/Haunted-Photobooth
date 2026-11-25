@@ -57,12 +57,6 @@ export const BACKGROUND_ICONS: Record<BackgroundId, string> = {
       '<path class="pk-s pk-thin" d="M12 18 H30 M36 18 H52 M12 24 H22 M27 24 H52 M12 38 H40 M45 38 H52 M12 44 H18 M24 44 H52"/>' +
       '<path class="pk-s pk-thin" d="M12 50 H28 M33 49 H52" opacity="0.6"/>',
   ),
-  bloodRed: svg(
-    '<circle cx="32" cy="32" r="22" fill="#D80F1A"/>' +
-      '<circle cx="30" cy="24" r="4.6" fill="#070507"/>' +
-      '<path d="M21 51 C21 41 23 33 29 30.5 C35 30 38 33 40 37 L46 33.5 L47.5 35.5 L41 40.5 C42 44 42 48 41.5 52 Z" fill="#070507"/>' +
-      '<path d="M46.5 34 L53 25.5 L48.4 36 Z" fill="#070507"/>',
-  ),
   plainRoom: svg(
     '<rect class="pk-s" x="17" y="14" width="30" height="36" rx="2"/>' + '<path class="pk-s" d="M32 14 V50 M17 32 H47"/>',
   ),
@@ -89,12 +83,5 @@ export const MASK_ICONS: Record<MaskId, string> = {
     '<path class="pk-s" d="M20 30 C20 18 26 13 32 13 C38 13 44 18 44 30 V40 C44 46 38 50 32 50 C26 50 20 46 20 40 Z"/>' +
       '<path class="pk-s pk-thin" d="M20 22 L44 18 M20 38 L44 34 M22 45 L42 42"/>' +
       '<circle class="pk-f" cx="27" cy="30" r="2.5"/><circle class="pk-f" cx="37" cy="29" r="2.5"/>',
-  ),
-  stalker: svg(
-    '<path d="M22 49 L18.5 31 L20.5 21 L24.5 23.5 L26 13 L30.5 20 L34.5 11.5 L36.5 20 L42 14.5 L43 24 L45.5 31.5 L42 43 L32 51 Z" fill="#070507"/>' +
-      '<path class="pk-s pk-thin" d="M22 49 L18.5 31 L20.5 21 L24.5 23.5 L26 13 L30.5 20 L34.5 11.5 L36.5 20 L42 14.5 L43 24 L45.5 31.5 L42 43 L32 51 Z"/>' +
-      '<path d="M23.5 30 L30 32.5 L24.5 33 Z M40.5 30 L34 32.5 L39.5 33 Z" fill="#FF8A1E"/>' +
-      '<circle cx="27.5" cy="32" r="1" fill="#FFF4D8"/><circle cx="36.5" cy="32" r="1" fill="#FFF4D8"/>' +
-      '<path d="M26 41 L29 42.5 L32 41.5 L35 42.5 L38 41" fill="none" stroke="#B4501A" stroke-width="1.4" stroke-linejoin="round"/>',
   ),
 };

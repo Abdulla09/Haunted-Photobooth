@@ -11,7 +11,6 @@ export const BACKGROUND_LABELS: Record<BackgroundId, string> = {
   graveyard: 'Graveyard fog',
   hellfire: 'Hellfire',
   cursedTv: 'Cursed TV',
-  bloodRed: 'Blood red',
   plainRoom: 'Plain room',
 };
 
@@ -20,7 +19,6 @@ export const MASK_LABELS: Record<MaskId, string> = {
   pumpkin: 'Pumpkin head',
   plague: 'Plague doctor',
   mummy: 'Mummy',
-  stalker: 'Stalker',
 };
 
 export const BACKGROUND_OPTIONS: readonly PickerOption<BackgroundId>[] = BACKGROUND_IDS.map((id) => ({

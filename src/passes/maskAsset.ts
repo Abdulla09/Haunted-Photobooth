@@ -63,20 +63,6 @@ export const MUMMY_ASSET_URL: MaskAssetUrl = {
   bin: '/models/mummy.bin',
 };
 
-/**
- * Procedural stalker head (scripts/build-procedural-stalker.mjs), same
- * layout, modelled in canonical face space: parts head (rigid: skull, nose,
- * ears, hair spikes, neck), jaw (below the jagged grin line, rotating about
- * anchors.jawHinge), eye (the two almond eyes, emissive); uv.y on head / jaw
- * = 0 outer skin, 0.5 jaw-split cut face, 1 grin cut face (mouth interior);
- * on the eyes the distance from the eye centre 0..1. header.grin: the grin
- * line for the shader slit.
- */
-export const STALKER_ASSET_URL: MaskAssetUrl = {
-  header: '/models/stalker.json',
-  bin: '/models/stalker.bin',
-};
-
 interface Range {
   byteOffset: number;
   byteLength: number;
@@ -100,7 +86,6 @@ export type MaskPartName =
   | 'wrap'
   | 'loose'
   | 'eye'
-  | 'head'
   | 'jaw';
 
 export interface MaskPart {
@@ -139,10 +124,6 @@ export interface MaskAssetHeader {
   /** Plague doctor: punched hole centres, model cm. */
   holes?: [number, number, number][];
   holeRadius?: number;
-  /** Stalker: the jagged grin line (model cm): centre height, corner rise, half width, teeth amplitude / period, height beyond the corners. */
-  grin?: { y0: number; rise: number; halfWidth: number; teeth: number; period: number; corner: number };
-  /** Stalker: the almond eyes (centre on the surface, slant radians, half extents, model cm). */
-  eyes?: { centre: [number, number, number]; slant: number; halfWidth: number; halfHeight: number }[];
 }
 
 export interface PlagueSeams {

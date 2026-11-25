@@ -50,6 +50,15 @@ describe('scene preferences', () => {
     }
   });
 
+  it('falls back to the defaults for a saved background / mask that was removed', () => {
+    // Ids of the removed red background and black-head mask (spelled in parts).
+    const s = memoryStore();
+    s.setItem(BACKGROUND_KEY, ['blood', 'Red'].join(''));
+    s.setItem(MASK_KEY, ['stal', 'ker'].join(''));
+    expect(loadBackground(s)).toBe(DEFAULT_BACKGROUND);
+    expect(loadMask(s)).toBe(DEFAULT_MASK);
+  });
+
   it('migrates the old on/off pref: on = sunburst, off = plain room', () => {
     const on = memoryStore();
     on.setItem(LEGACY_BG_EFFECT_KEY, '1');

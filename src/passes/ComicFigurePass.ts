@@ -20,7 +20,6 @@ import { DEFAULT_LUM_RANGE, lumRangeFromSamples, smoothRange, type LumRange } fr
 import { neckStyleFor } from './neckBase.ts';
 import type { FrameState, RenderPass } from './Pass.ts';
 import { LIGHT_DIR } from './SkullPass.ts';
-import { figureStyleFor } from './stalkerMath.ts';
 
 /** Mask blur for the pseudo-normal: two blur9 rounds at 1/4 res, outermost tap per round. */
 const MASK_BLUR_RADIUS = 0.035;
@@ -43,9 +42,7 @@ const STATS_SMOOTHING = 0.35;
 /**
  * Comic-styled person (comic_figure.frag.glsl), premultiplied over the room
  * inside the person mask (full frame without a segmenter). The head itself
- * is covered by the selected mask pass. Under the stalker mask the body is a
- * flat black silhouette with a thin dark-red rim instead (stalkerMath.ts
- * figureStyleFor; with a segmenter only).
+ * is covered by the selected mask pass.
  *
  * The person luminance range comes from a 32x32 luminance+mask target read
  * back asynchronously (pixel-pack buffer + fence, at most ~5 Hz), so the
@@ -190,11 +187,6 @@ export class ComicFigurePass implements RenderPass {
     p.setFloat('uInk', PALETTE_VEC3.ink);
     p.setFloat('uNavy', PALETTE_VEC3.navy);
     p.setFloat('uPaper', PALETTE_VEC3.paper);
-    // Body style for the mask (the stalker's flat black silhouette, the comic body otherwise).
-    const style = figureStyleFor(frame.mask);
-    p.setInt('uSilhouette', style.silhouette);
-    p.setFloat('uSilFill', style.fill);
-    p.setFloat('uSilRim', style.rim);
     // Head zone (hair, ears, back of the head, neck) -> background; the skull covers the head.
     const zone = frame.face.valid && frame.hasSegmenter ? headZone(frame.face.matrix) : null;
     const head = zone?.head ?? null, neck = zone?.neck ?? null;

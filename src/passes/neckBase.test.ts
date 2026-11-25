@@ -27,7 +27,7 @@ describe('neckStyleFor', () => {
       expect(neckStyleFor(m).hard).toBe(1);
       expect(neckStyleFor(m).shadow).toBeGreaterThan(0);
     }
-    for (const m of ['skull', 'plague', 'stalker'] as const) expect(neckStyleFor(m)).toEqual({ hard: 0, shadow: 0 });
+    for (const m of ['skull', 'plague'] as const) expect(neckStyleFor(m)).toEqual({ hard: 0, shadow: 0 });
   });
 });
 

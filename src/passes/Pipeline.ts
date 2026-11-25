@@ -11,7 +11,6 @@ import { PlaguePass } from './PlaguePass.ts';
 import { PortalCompositePass } from './PortalCompositePass.ts';
 import { PumpkinPass } from './PumpkinPass.ts';
 import { SkullPass } from './SkullPass.ts';
-import { StalkerPass } from './StalkerPass.ts';
 import { shouldRenderTwos, twosIndex } from './twos.ts';
 
 /** Injectable for tests (spy passes); defaults to the real pass instances. */
@@ -36,15 +35,13 @@ export function defaultPasses(): PipelinePasses {
     // 3D skull + cervical spine, jaw following the mouth.
     // Pumpkin = carved jack-o'-lantern with a candle inside. Plague = beaked
     // plague doctor mask in a leather hood. Mummy = bandaged head wrap whose
-    // front follows the live face landmarks. Stalker = angular black silhouette
-    // head with burning eyes and a jagged grin (the body becomes a silhouette).
+    // front follows the live face landmarks.
     mask: new MaskSelectPass(
       {
         skull: new SkullPass((f) => f.targets.monster),
         pumpkin: new PumpkinPass((f) => f.targets.monster),
         plague: new PlaguePass((f) => f.targets.monster),
         mummy: new MummyPass((f) => f.targets.monster),
-        stalker: new StalkerPass((f) => f.targets.monster),
       },
       'skull',
     ),
