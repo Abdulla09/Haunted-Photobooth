@@ -14,7 +14,9 @@ import type { FrameState } from '../passes/Pass'
 import { Pipeline } from '../passes/Pipeline'
 import { twosIndex } from '../passes/twos'
 import { PortalController } from '../portal/PortalController'
+import { clipDurationMs, nextClipLength, type ClipSeconds } from '../recorder/clipLength'
 import { Recorder } from '../recorder/Recorder'
+import { ClipLengthButton } from '../ui/ClipLengthButton'
 import { ControlBar } from '../ui/ControlBar'
 import { RecordingPreview } from '../ui/RecordingPreview'
 import { DebugOverlay } from '../ui/DebugOverlay'
@@ -32,9 +34,11 @@ import {
 import {
   browserStorage,
   loadBackground,
+  loadClipLength,
   loadMask,
   loadPortalOpened,
   saveBackground,
+  saveClipLength,
   saveMask,
   savePortalOpened,
 } from '../ui/scenePref'
@@ -105,6 +109,9 @@ export class App {
   /** Comic background and head mask inside the portal; persisted in localStorage. */
   private background: BackgroundId = loadBackground(browserStorage())
   private mask: MaskId = loadMask(browserStorage())
+  /** Recording length (5 / 10 / 15 s); persisted in localStorage. */
+  private clipSeconds: ClipSeconds = loadClipLength(browserStorage())
+  private clipButton: ClipLengthButton | null = null
   private bgPicker: ScenePicker<BackgroundId> | null = null
   private maskPicker: ScenePicker<MaskId> | null = null
 
@@ -136,7 +143,9 @@ export class App {
     this.recorder = new Recorder(this.canvas)
     const bar = new ControlBar(byId('record'))
     const fx = byId('fx')
-    this.recordButton = new RecordButton(bar.centre, fx, this.recorder)
+    this.recordButton = new RecordButton(bar.centre, fx, this.recorder, () => clipDurationMs(this.clipSeconds))
+    this.clipButton = new ClipLengthButton(bar.centre, this.clipSeconds, (s) => this.setClipLength(s))
+    this.recordButton.onStateChange = (s) => this.clipButton?.setDisabled(s.kind !== 'idle')
     this.preview = new RecordingPreview(fx)
     this.recorder.onResult((rec) => this.preview?.show(rec))
     const env = { host: bar.carousel, paintLive: (c: HTMLCanvasElement) => this.paintLive(c) }
@@ -194,6 +203,8 @@ export class App {
     if ((e.code === 'KeyR' || (e.code === 'Space' && !onControl)) && !e.repeat && plain && !e.shiftKey) {
       e.preventDefault()
       this.recordButton?.press()
+    } else if (e.code === 'KeyT' && !e.repeat && plain && !e.shiftKey) {
+      if (!this.recordButton?.busy) this.setClipLength(nextClipLength(this.clipSeconds))
     } else if (e.code === 'KeyD' && !e.repeat) {
       this.debug?.toggle()
     } else if (e.code === 'KeyB' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -227,6 +238,13 @@ export class App {
     this.background = id
     saveBackground(browserStorage(), id)
     this.bgPicker?.set(id)
+  }
+
+  /** Sets the recording length used by the next recording. */
+  setClipLength(s: ClipSeconds): void {
+    this.clipSeconds = s
+    saveClipLength(browserStorage(), s)
+    this.clipButton?.set(s)
   }
 
   /** Selects the head mask (takes effect on the next frame). */

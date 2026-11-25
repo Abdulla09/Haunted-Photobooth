@@ -16,9 +16,9 @@ export function recordingFileName(date: Date, ext: 'mp4' | 'webm' = 'webm'): str
   );
 }
 
-/** Whole seconds remaining, ceil'd and clamped to [0, duration seconds]. */
-export function remainingSeconds(elapsedMs: number): number {
-  const total = CONFIG.RECORD_DURATION_MS;
+/** Whole seconds remaining of a `totalMs` clip, ceil'd and clamped to [0, total seconds]. */
+export function remainingSeconds(elapsedMs: number, totalMs: number = CONFIG.RECORD_DURATION_MS): number {
+  const total = totalMs;
   const r = Math.ceil((total - elapsedMs) / 1000);
   return Math.min(Math.ceil(total / 1000), Math.max(0, r));
 }

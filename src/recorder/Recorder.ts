@@ -1,4 +1,5 @@
 import { CONFIG } from '../app/config';
+import { clipDurationMs } from './clipLength';
 import { extensionFor, recordingFileName, remainingSeconds } from './format';
 
 // WebM first; MP4 for Safari (iPad), whose MediaRecorder may not do WebM.
@@ -103,8 +104,10 @@ export class Recorder {
     return () => this.resultListeners.delete(fn);
   }
 
-  start(): void {
+  /** Records for `durationMs` (clamped to 1 s .. CONFIG.RECORD_DURATION_MS), or until stop(). */
+  start(durationMs: number = CONFIG.RECORD_DURATION_MS): void {
     if (this.isRecording) return;
+    const totalMs = clipDurationMs(durationMs / 1000);
     const mimeType = pickMimeType();
     if (!this.isSupported() || !mimeType) {
       this.set({ status: 'unsupported', remaining: 0, message: 'Recording is not supported in this browser' });
@@ -124,16 +127,16 @@ export class Recorder {
       this.lastFrameMs = -Infinity;
       this.startedAt = performance.now();
       rec.start();
-      this.set({ status: 'recording', remaining: remainingSeconds(0), message: '' });
+      this.set({ status: 'recording', remaining: remainingSeconds(0, totalMs), message: '' });
       this.tickTimer = setInterval(() => {
         if (this.current.status !== 'recording') return;
         this.set({
           status: 'recording',
-          remaining: remainingSeconds(performance.now() - this.startedAt),
+          remaining: remainingSeconds(performance.now() - this.startedAt, totalMs),
           message: '',
         });
       }, TICK_MS);
-      this.stopTimer = setTimeout(() => this.stop(), CONFIG.RECORD_DURATION_MS);
+      this.stopTimer = setTimeout(() => this.stop(), totalMs);
     } catch {
       this.fail('Recording failed');
     }

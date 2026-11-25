@@ -1,4 +1,3 @@
-import { CONFIG } from '../app/config';
 import { captureStep, IDLE, type CaptureEffect, type CaptureEvent, type CaptureState } from '../recorder/countdown';
 import type { Recorder, RecorderState } from '../recorder/Recorder';
 
@@ -79,6 +78,8 @@ export class RecordButton {
   private readonly countdown: HTMLElement;
   private readonly numeral: HTMLElement;
   private readonly flash: HTMLElement;
+  private readonly ring: SVGCircleElement;
+  private readonly clipMs: () => number;
   private readonly beeper = new Beeper();
   private state: CaptureState = IDLE;
   private timer: ReturnType<typeof setInterval> | null = null;
@@ -87,8 +88,10 @@ export class RecordButton {
   /** Called whenever the capture state changes (the App uses it for the hint). */
   onStateChange: ((s: CaptureState) => void) | null = null;
 
-  constructor(container: HTMLElement, overlayHost: HTMLElement, recorder: Recorder) {
+  /** `clipMs` gives the recording length chosen at the moment recording begins. */
+  constructor(container: HTMLElement, overlayHost: HTMLElement, recorder: Recorder, clipMs: () => number) {
     this.recorder = recorder;
+    this.clipMs = clipMs;
     const wrap = document.createElement('div');
     wrap.className = 'record-wrap';
 
@@ -102,8 +105,8 @@ export class RecordButton {
     const ring = svgEl('circle', { class: 'record-ring', cx: '36', cy: '36', r: String(RING_R), transform: 'rotate(-90 36 36)' });
     ring.style.strokeDasharray = String(RING_C);
     ring.style.setProperty('--ring-c', String(RING_C));
-    ring.style.setProperty('--ring-ms', `${CONFIG.RECORD_DURATION_MS}ms`);
     const dot = svgEl('rect', { class: 'record-dot', x: '16', y: '16', width: '40', height: '40', rx: '20' });
+    this.ring = ring;
     svg.append(track, ring, dot);
     this.button.appendChild(svg);
 
@@ -194,7 +197,7 @@ export class RecordButton {
       case 'begin':
         this.beeper.beep(990, 180);
         replay(this.flash, 'go');
-        this.recorder.start();
+        this.recorder.start(this.clipMs());
         // A recorder that could not start reports idle / error synchronously.
         if (!this.recorder.isRecording) this.dispatch({ type: 'recorderIdle' });
         return;
@@ -223,6 +226,8 @@ export class RecordButton {
       this.stopTimer();
     }
     this.countdown.hidden = kind !== 'counting';
+    // The stop ring fills over the chosen length; fixed once recording runs.
+    if (kind !== 'recording') this.ring.style.setProperty('--ring-ms', `${this.clipMs()}ms`);
     const b = this.button;
     b.disabled = s.status === 'unsupported';
     b.classList.toggle('counting', kind === 'counting');

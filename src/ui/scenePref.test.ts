@@ -2,13 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { BACKGROUND_IDS, DEFAULT_BACKGROUND, DEFAULT_MASK, MASK_IDS } from '../app/sceneOptions';
 import {
   BACKGROUND_KEY,
+  CLIP_LENGTH_KEY,
   LEGACY_BG_EFFECT_KEY,
   loadBackground,
+  loadClipLength,
   loadMask,
   loadPortalOpened,
   MASK_KEY,
   PORTAL_OPENED_KEY,
   saveBackground,
+  saveClipLength,
   saveMask,
   savePortalOpened,
 } from './scenePref';
@@ -85,6 +88,21 @@ describe('scene preferences', () => {
     expect(() => saveMask(bad, 'mummy')).not.toThrow();
   });
 
+  it('persists the clip length under its key; default 10 s for missing, invalid or blocked storage', () => {
+    const s = memoryStore();
+    expect(loadClipLength(s)).toBe(10);
+    saveClipLength(s, 5);
+    expect(s.getItem(CLIP_LENGTH_KEY)).toBe('5');
+    expect(loadClipLength(s)).toBe(5);
+    saveClipLength(s, 15);
+    expect(loadClipLength(s)).toBe(15);
+    s.setItem(CLIP_LENGTH_KEY, '30');
+    expect(loadClipLength(s)).toBe(10);
+    expect(CLIP_LENGTH_KEY).toBe('haunted-photobooth.clipLength');
+    expect(loadClipLength(null)).toBe(10);
+    expect(loadClipLength(bad)).toBe(10);
+    expect(() => saveClipLength(bad, 5)).not.toThrow();
+  });
   it('remembers that a portal was opened; false when unknown or storage is blocked', () => {
     const s = memoryStore();
     expect(loadPortalOpened(s)).toBe(false);
