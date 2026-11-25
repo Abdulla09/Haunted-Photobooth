@@ -1,7 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { BACKGROUND_IDS, MASK_IDS } from '../app/sceneOptions';
-import { previewActions } from './RecordingPreview';
 import { BACKGROUND_OPTIONS, MASK_OPTIONS, thumbUrl } from './scenePickers';
 
 const PUBLIC = new URL('../../public/', import.meta.url);
@@ -32,9 +31,3 @@ describe('picker thumbnails', () => {
   });
 });
 
-describe('previewActions', () => {
-  it('offers share only when the file can be shared; save and discard always', () => {
-    expect(previewActions(true)).toEqual(['share', 'download', 'discard']);
-    expect(previewActions(false)).toEqual(['download', 'discard']);
-  });
-});

@@ -397,6 +397,18 @@ button {
   to { stroke-dashoffset: 0; }
 }
 
+/* The recorder's frame copy: in the document (some engines only capture attached canvases) but invisible. */
+.record-capture {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+  z-index: -1;
+}
+
 /* Centre slot: record button with the clip-length stopwatch beside it. */
 .bar-centre {
   display: flex;
@@ -659,7 +671,7 @@ button {
 }
 
 .cd-track {
-  fill: rgba(10, 10, 16, 0.35);
+  fill: rgba(10, 10, 16, 0.5);
   stroke: rgba(239, 233, 218, 0.25);
   stroke-width: 6;
 }
@@ -677,16 +689,24 @@ button {
   animation: cd-ring 1s linear forwards;
 }
 
+/*
+ * Bold paper numeral: ink outline from stacked shadows (text-stroke eats into
+ * the glyph and paint-order is unreliable on HTML text), red / cyan plates
+ * offset either side, and a soft dark drop shadow so it reads over busy scenes.
+ */
 .countdown-num {
   position: relative;
   font-family: Impact, 'Arial Black', 'Helvetica Neue', system-ui, sans-serif;
   font-weight: 900;
   font-size: min(30vmin, 200px);
   line-height: 1;
-  color: var(--paper);
-  -webkit-text-stroke: 4px var(--ink);
-  paint-order: stroke fill;
-  text-shadow: -5px 0 0 rgba(190, 18, 29, 0.9), 5px 0 0 rgba(34, 184, 216, 0.9), 0 8px 0 var(--ink);
+  color: #efe9da;
+  opacity: 1;
+  text-shadow:
+    3px 3px 0 var(--ink), -3px 3px 0 var(--ink), 3px -3px 0 var(--ink), -3px -3px 0 var(--ink),
+    0 4px 0 var(--ink), 0 -4px 0 var(--ink), 4px 0 0 var(--ink), -4px 0 0 var(--ink),
+    -9px 1px 0 #be121d, 9px -1px 0 #22b8d8,
+    0 10px 0 var(--ink), 0 14px 28px rgba(0, 0, 0, 0.85);
 }
 
 .countdown.tick .countdown-num {
@@ -701,8 +721,7 @@ button {
 @keyframes cd-pop {
   0% { transform: scale(1.6) rotate(-6deg); opacity: 0; }
   18% { transform: scale(1) rotate(0); opacity: 1; }
-  80% { transform: scale(0.94); opacity: 1; }
-  100% { transform: scale(0.8); opacity: 0.2; }
+  100% { transform: scale(0.94); opacity: 1; }
 }
 
 /* White flash as recording starts. */

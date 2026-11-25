@@ -1,20 +1,27 @@
-import { downloadBlob, type Recording } from '../recorder/Recorder';
-import { DISCARD_ICON, DOWNLOAD_ICON, SHARE_ICON } from './uiIcons';
+import { isAppleTouch, previewActions, shareFailureFallback, type PreviewAction } from '../recorder/format';
+import { browserPlatform, downloadBlob, revokeLater, type Recording } from '../recorder/Recorder';
+import { DISCARD_ICON, DOWNLOAD_ICON, OPEN_ICON, SHARE_ICON } from './uiIcons';
 
-export type PreviewAction = 'share' | 'download' | 'discard';
+const LABELS: Record<PreviewAction, string> = {
+  saveShare: 'Save to Photos or share',
+  share: 'Share',
+  download: 'Save',
+  open: 'Open the clip to save it',
+  discard: 'Discard',
+};
+const ICONS: Record<PreviewAction, string> = {
+  saveShare: DOWNLOAD_ICON,
+  share: SHARE_ICON,
+  download: DOWNLOAD_ICON,
+  open: OPEN_ICON,
+  discard: DISCARD_ICON,
+};
 
-/** The preview's buttons: share only where the Web Share API can take the file. */
-export function previewActions(canShareFile: boolean): PreviewAction[] {
-  return canShareFile ? ['share', 'download', 'discard'] : ['download', 'discard'];
-}
-
-const LABELS: Record<PreviewAction, string> = { share: 'Share', download: 'Save', discard: 'Discard' };
-const ICONS: Record<PreviewAction, string> = { share: SHARE_ICON, download: DOWNLOAD_ICON, discard: DISCARD_ICON };
-
+/** The clip as a File the Web Share API accepts, or null (built when the preview opens, not on the tap). */
 function shareableFile(rec: Recording): File | null {
   if (typeof File === 'undefined' || typeof navigator.canShare !== 'function' || typeof navigator.share !== 'function') return null;
   try {
-    const file = new File([rec.blob], rec.fileName, { type: rec.mimeType.split(';')[0] });
+    const file = new File([rec.blob], rec.fileName, { type: rec.mimeType.split(';')[0].trim() });
     return navigator.canShare({ files: [file] }) ? file : null;
   } catch {
     return null;
@@ -22,9 +29,10 @@ function shareableFile(rec: Recording): File | null {
 }
 
 /**
- * Small looping preview of a finished clip with icon buttons: share (Web
- * Share API with the file, e.g. iPad), save (download) and discard. The clip
- * lives only in memory (an object URL) until the user saves or shares it.
+ * Small looping preview of a finished clip with icon buttons. iPhone / iPad:
+ * one save button opening the share sheet with the file ("Save Video" puts it
+ * in Photos); desktop: share where supported, save (download) and discard.
+ * The clip lives only in memory (an object URL) until saved or shared.
  */
 export class RecordingPreview {
   private readonly root: HTMLDivElement;
@@ -32,6 +40,8 @@ export class RecordingPreview {
   private readonly actions: HTMLDivElement;
   private url: string | null = null;
   private rec: Recording | null = null;
+  private file: File | null = null;
+  private appleTouch = false;
   onClose: (() => void) | null = null;
 
   constructor(host: HTMLElement) {
@@ -42,10 +52,14 @@ export class RecordingPreview {
     this.root.setAttribute('aria-label', 'Recorded clip');
     this.video = document.createElement('video');
     this.video.className = 'preview-video';
+    // iOS plays inline only when muted + playsinline are set as attributes too.
     this.video.muted = true;
+    this.video.defaultMuted = true;
     this.video.loop = true;
+    this.video.autoplay = true;
     this.video.playsInline = true;
-    this.video.setAttribute('playsinline', '');
+    this.video.preload = 'auto';
+    for (const a of ['muted', 'playsinline', 'webkit-playsinline', 'autoplay', 'loop']) this.video.setAttribute(a, '');
     this.actions = document.createElement('div');
     this.actions.className = 'preview-actions';
     this.root.append(this.video, this.actions);
@@ -60,18 +74,22 @@ export class RecordingPreview {
     this.release();
     this.rec = rec;
     this.url = URL.createObjectURL(rec.blob);
+    this.video.controls = false;
     this.video.src = this.url;
     void this.video.play().catch(() => {});
-    const file = shareableFile(rec);
+    this.appleTouch = isAppleTouch(browserPlatform());
+    this.file = shareableFile(rec);
     this.actions.replaceChildren(
-      ...previewActions(file !== null).map((a) => {
+      ...previewActions({ appleTouch: this.appleTouch, canShareFile: this.file !== null }).map((a) => {
         const b = document.createElement('button');
         b.type = 'button';
         b.className = `preview-button preview-${a}`;
         b.innerHTML = ICONS[a];
         b.setAttribute('aria-label', LABELS[a]);
         b.title = LABELS[a];
-        b.addEventListener('click', () => void this.act(a, file));
+        b.dataset.action = a;
+        // Synchronous up to navigator.share / window.open: they need the tap's activation.
+        b.addEventListener('click', () => this.act(a));
         return b;
       }),
     );
@@ -92,24 +110,45 @@ export class RecordingPreview {
     this.root.remove();
   }
 
-  private async act(a: PreviewAction, file: File | null): Promise<void> {
+  private act(a: PreviewAction): void {
     const rec = this.rec;
     if (!rec) return;
-    if (a === 'discard') {
-      this.close();
-      return;
-    }
-    if (a === 'download' || !file) {
-      downloadBlob(rec.blob, rec.fileName);
-      this.close();
-      return;
-    }
-    try {
-      await navigator.share({ files: [file] });
-      this.close();
-    } catch (e) {
-      // The user dismissed the share sheet: keep the preview open.
-      if ((e as { name?: string } | null)?.name !== 'AbortError') downloadBlob(rec.blob, rec.fileName);
+    switch (a) {
+      case 'discard':
+        this.close();
+        return;
+      case 'download':
+        downloadBlob(rec.blob, rec.fileName);
+        this.close();
+        return;
+      case 'open': {
+        // iOS without file sharing: Safari's own player can save / share the clip.
+        const w = this.url ? window.open(this.url, '_blank') : null;
+        if (!w) this.video.controls = true;
+        return;
+      }
+      case 'share':
+      case 'saveShare': {
+        const file = this.file;
+        if (!file) {
+          if (this.appleTouch) this.video.controls = true;
+          else downloadBlob(rec.blob, rec.fileName);
+          return;
+        }
+        // Files only: with text or a URL added, iOS drops "Save Video" from the sheet.
+        navigator.share({ files: [file] }).then(
+          () => {
+            if (this.rec === rec) this.close();
+          },
+          (e: unknown) => {
+            if (this.rec !== rec) return;
+            const fb = shareFailureFallback((e as { name?: string } | null)?.name, this.appleTouch);
+            if (fb === 'download') downloadBlob(rec.blob, rec.fileName);
+            else if (fb === 'controls') this.video.controls = true;
+          },
+        );
+        return;
+      }
     }
   }
 
@@ -117,8 +156,9 @@ export class RecordingPreview {
     this.video.pause();
     this.video.removeAttribute('src');
     this.video.load();
-    if (this.url) URL.revokeObjectURL(this.url);
+    if (this.url) revokeLater(this.url);
     this.url = null;
     this.rec = null;
+    this.file = null;
   }
 }
