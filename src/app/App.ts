@@ -16,7 +16,7 @@ import { twosIndex } from '../passes/twos'
 import { PortalController } from '../portal/PortalController'
 import { clipDurationMs, nextClipLength, type ClipSeconds } from '../recorder/clipLength'
 import { Recorder } from '../recorder/Recorder'
-import { ClipLengthButton } from '../ui/ClipLengthButton'
+import { CLIP_OPTIONS, CLIP_PICKER_LABEL, clipFromId, clipId, type ClipId } from '../ui/clipPicker'
 import { ControlBar } from '../ui/ControlBar'
 import { RecordingPreview } from '../ui/RecordingPreview'
 import { DebugOverlay } from '../ui/DebugOverlay'
@@ -111,7 +111,7 @@ export class App {
   private mask: MaskId = loadMask(browserStorage())
   /** Recording length (5 / 10 / 15 s); persisted in localStorage. */
   private clipSeconds: ClipSeconds = loadClipLength(browserStorage())
-  private clipButton: ClipLengthButton | null = null
+  private clipPicker: ScenePicker<ClipId> | null = null
   private bgPicker: ScenePicker<BackgroundId> | null = null
   private maskPicker: ScenePicker<MaskId> | null = null
 
@@ -144,15 +144,16 @@ export class App {
     const bar = new ControlBar(byId('record'))
     const fx = byId('fx')
     this.recordButton = new RecordButton(bar.centre, fx, this.recorder, () => clipDurationMs(this.clipSeconds))
-    this.clipButton = new ClipLengthButton(bar.centre, this.clipSeconds, (s) => this.setClipLength(s))
-    this.recordButton.onStateChange = (s) => this.clipButton?.setDisabled(s.kind !== 'idle')
+    this.recordButton.onStateChange = (s) => this.clipPicker?.setDisabled(s.kind !== 'idle')
     this.preview = new RecordingPreview(fx)
     this.recorder.onResult((rec) => this.preview?.show(rec))
     const env = { host: bar.carousel, paintLive: (c: HTMLCanvasElement) => this.paintLive(c) }
+    // Timer on the left, background and mask on the right; one strip open at a time.
+    this.clipPicker = new ScenePicker(CLIP_PICKER_LABEL, '', CLIP_OPTIONS, clipId(this.clipSeconds), (id) => this.setClipLength(clipFromId(id)), this.pickers, env, 'clip')
     this.bgPicker = new ScenePicker(BACKGROUND_PICKER_LABEL, BACKGROUND_BUTTON_ICON, BACKGROUND_OPTIONS, this.background, (id) => this.setBackground(id), this.pickers, env)
     this.maskPicker = new ScenePicker(MASK_PICKER_LABEL, MASK_BUTTON_ICON, MASK_OPTIONS, this.mask, (id) => this.setMask(id), this.pickers, env)
-    bar.left.appendChild(this.bgPicker.root)
-    bar.right.appendChild(this.maskPicker.root)
+    bar.left.appendChild(this.clipPicker.root)
+    bar.right.append(this.bgPicker.root, this.maskPicker.root)
 
     this.permission = new PermissionScreen(
       this.screens,
@@ -244,7 +245,7 @@ export class App {
   setClipLength(s: ClipSeconds): void {
     this.clipSeconds = s
     saveClipLength(browserStorage(), s)
-    this.clipButton?.set(s)
+    this.clipPicker?.set(clipId(s))
   }
 
   /** Selects the head mask (takes effect on the next frame). */
@@ -422,6 +423,7 @@ export class App {
     this.recorder?.dispose()
     this.recordButton?.dispose()
     this.preview?.dispose()
+    this.clipPicker?.dispose()
     this.bgPicker?.dispose()
     this.maskPicker?.dispose()
     this.inference?.stop()

@@ -1,7 +1,8 @@
 /**
- * Bottom-centre glass control bar: background picker | record | mask picker,
- * with the picker carousel host just above it. Mounted in #record (outside
- * the Output_Canvas, never recorded).
+ * Bottom-centre glass control bar: clip-length picker | record | background
+ * and mask pickers. The bar is a 1fr / auto / 1fr grid so the record button
+ * sits exactly in the middle. The option-strip host spans the screen just
+ * above it. Mounted in #record (outside the Output_Canvas, never recorded).
  */
 export class ControlBar {
   readonly root: HTMLDivElement;

@@ -1,4 +1,7 @@
-import { pickerKey } from './pickerNav';
+import { pickerKey, stripLeft } from './pickerNav';
+
+/** Gap kept between an option strip and the host's edges (px). */
+const STRIP_PAD = 12;
 
 export interface PickerOption<T extends string> {
   id: T;
@@ -76,8 +79,9 @@ function visual<T extends string>(o: PickerOption<T>, live: HTMLCanvasElement[])
 
 /**
  * Round picker button in the bottom control bar showing the current choice
- * (thumbnail + a small kind badge). It opens a horizontal carousel of round
- * thumbnails above the bar (menu button pattern: role="menu" with
+ * (thumbnail + an optional small kind badge). It opens a horizontal strip of
+ * round options above the bar, centred on the button and clamped to the
+ * screen (menu button pattern: role="menu" with
  * menuitemradio options, aria-checked on the selected one). Tap outside or on
  * the button closes; Escape closes and returns focus to the button; arrows /
  * Home / End move focus. HTML outside the Output_Canvas, never recorded.
@@ -101,7 +105,12 @@ export class ScenePicker<T extends string> {
     if (e.target instanceof Node && (this.root.contains(e.target) || this.pop.contains(e.target))) return;
     this.close();
   };
+  private readonly onResize = (): void => this.place();
 
+  /**
+   * `badgeIcon` '' shows no badge. `kind` is added as a class to the picker
+   * and its strip (styling hook, e.g. 'clip').
+   */
   constructor(
     label: string,
     badgeIcon: string,
@@ -110,6 +119,7 @@ export class ScenePicker<T extends string> {
     onSelect: (id: T) => void,
     group: PickerGroup,
     env: PickerEnv,
+    kind = '',
   ) {
     this.options = options;
     this.group = group;
@@ -118,7 +128,7 @@ export class ScenePicker<T extends string> {
     const popId = `picker-pop-${nextId++}`;
 
     const root = document.createElement('div');
-    root.className = 'picker';
+    root.className = kind ? `picker ${kind}` : 'picker';
 
     const b = document.createElement('button');
     b.type = 'button';
@@ -140,13 +150,16 @@ export class ScenePicker<T extends string> {
     });
     const face = document.createElement('span');
     face.className = 'picker-face';
-    const badge = document.createElement('span');
-    badge.className = 'picker-badge';
-    badge.innerHTML = badgeIcon;
-    b.append(face, badge);
+    b.append(face);
+    if (badgeIcon) {
+      const badge = document.createElement('span');
+      badge.className = 'picker-badge';
+      badge.innerHTML = badgeIcon;
+      b.append(badge);
+    }
 
     const pop = document.createElement('div');
-    pop.className = 'picker-pop';
+    pop.className = kind ? `picker-pop ${kind}` : 'picker-pop';
     pop.id = popId;
     pop.hidden = true;
     pop.setAttribute('role', 'menu');
@@ -208,9 +221,11 @@ export class ScenePicker<T extends string> {
   }
 
   open(focusSelected: boolean): void {
-    if (this.isOpen) return;
+    if (this.isOpen || this.button.disabled) return;
     this.group.closeOthers(this);
     this.pop.hidden = false;
+    this.place();
+    window.addEventListener('resize', this.onResize);
     this.button.setAttribute('aria-expanded', 'true');
     this.button.classList.add('open');
     this.scrollToSelected('auto');
@@ -226,11 +241,18 @@ export class ScenePicker<T extends string> {
   close(returnFocus = false): void {
     if (!this.isOpen) return;
     this.pop.hidden = true;
+    window.removeEventListener('resize', this.onResize);
     this.button.setAttribute('aria-expanded', 'false');
     this.button.classList.remove('open');
     if (this.liveTimer !== null) clearInterval(this.liveTimer);
     this.liveTimer = null;
     if (returnFocus) this.button.focus();
+  }
+
+  /** Locks the picker (closing its strip), e.g. during a countdown or recording. */
+  setDisabled(on: boolean): void {
+    if (on) this.close();
+    this.button.disabled = on;
   }
 
   dispose(): void {
@@ -245,6 +267,15 @@ export class ScenePicker<T extends string> {
     const fn = this.env.paintLive;
     if (!fn) return;
     for (const c of canvases) c.hidden = !fn(c);
+  }
+
+  /** Centres the open strip over its button, clamped inside the host. */
+  private place(): void {
+    if (!this.isOpen) return;
+    const host = this.env.host.getBoundingClientRect();
+    const b = this.button.getBoundingClientRect();
+    const x = stripLeft(b.left + b.width / 2 - host.left, this.pop.offsetWidth, host.width, STRIP_PAD);
+    this.pop.style.left = `${Math.round(x)}px`;
   }
 
   private scrollToSelected(behavior: ScrollBehavior): void {

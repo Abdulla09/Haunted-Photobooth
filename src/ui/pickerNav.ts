@@ -27,3 +27,16 @@ export function pickerKey(key: string, focusIndex: number, count: number): Picke
       return null;
   }
 }
+
+/**
+ * Left edge (px, host coordinates) of an option strip `stripW` wide, centred
+ * on its picker button at `anchorX` and clamped so it stays `pad` inside a
+ * host `hostW` wide. A strip wider than the room left starts at `pad` (CSS
+ * caps its width and it scrolls). Non-finite inputs give `pad`.
+ */
+export function stripLeft(anchorX: number, stripW: number, hostW: number, pad: number): number {
+  if (![anchorX, stripW, hostW, pad].every(Number.isFinite)) return Math.max(0, Number.isFinite(pad) ? pad : 0);
+  const max = hostW - pad - stripW;
+  if (max <= pad) return pad;
+  return Math.min(max, Math.max(pad, anchorX - stripW / 2));
+}
