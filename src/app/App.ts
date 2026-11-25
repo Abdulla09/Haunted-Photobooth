@@ -306,7 +306,8 @@ export class App {
     // Frame_Gesture and portal state before rendering, so this frame already
     // uses the new state's pass list.
     const hands = selectHands(hand.value, nowMs, this.inference?.hasHands ?? false, HAND_STALE_MS)
-    const gesture = this.gestures.update(hands, nowMs)
+    // Landmarks are normalized to the (video-shaped) hand input: compare distances like pixels.
+    const gesture = this.gestures.update(hands, nowMs, video.videoWidth / video.videoHeight)
     const view = this.portal.update({ gestureActive: gesture.active, hands, nowMs })
     this.hints.update({
       nowMs,

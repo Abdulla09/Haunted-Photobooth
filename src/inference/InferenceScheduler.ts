@@ -4,15 +4,15 @@ import { FaceTracker, type FaceResult } from './FaceTracker';
 import { HandTracker, type HandResult } from './HandTracker';
 import { Segmenter, type MaskResult } from './Segmenter';
 import { pickSlot, type SlotCandidate, type SlotModel } from './slotPick';
+import { BASE_TICK_MS, MAX_TICK_MS, tickDelayMs } from './tickPacing';
 
-const HAND_INPUT_WIDTH = 320;
-const FACE_INPUT_WIDTH = 320;
 /**
- * Slightly under one 30 fps camera frame, so the requestVideoFrameCallback
- * wait lands on the next frame (~30 ticks/s) instead of skipping one.
+ * Hand input width. The palm detector always resizes to its own 192 px input,
+ * so a wider frame mostly costs the copy; it gives the landmark model a
+ * sharper crop of hands at arm's length (curled fingers resolve better).
  */
-const BASE_TICK_MS = 30;
-const MAX_TICK_MS = 100;
+const HAND_INPUT_WIDTH = 480;
+const FACE_INPUT_WIDTH = 320;
 const MAX_CONSECUTIVE_FAILURES = 3;
 const EMA_ALPHA = 0.2;
 const STALL_FALLBACK_MS = 250;
@@ -190,14 +190,17 @@ export class InferenceScheduler {
     this.timer = this.fallbackTimer = this.rvfcId = undefined;
   }
 
-  private tickInterval(): number {
-    // Grow the tick period when the per-tick work eats too much of the budget.
-    // Each tick runs hands plus at most one slot model; budget for the costliest.
+  /**
+   * Delay before waiting for the next video frame. The period grows with the
+   * measured average cost per tick (hands every tick, a slot model on about
+   * 2 of 3), so under load the slot models keep their 10 Hz targets while
+   * hands stay on every camera frame as long as the budget allows (tickPacing).
+   */
+  private tickDelay(elapsedMs: number): number {
     let slotMax = 0;
     if (this.hasSegmenter) slotMax = Math.max(slotMax, this.segCostEma);
     if (this.hasFace) slotMax = Math.max(slotMax, this.faceCostEma);
-    const cost = this.handCostEma + slotMax;
-    return Math.min(MAX_TICK_MS, Math.max(BASE_TICK_MS, cost * 1.5));
+    return tickDelayMs(this.handCostEma, slotMax, elapsedMs, typeof this.video.requestVideoFrameCallback === 'function');
   }
 
   /** Waits `delay`, then for a fresh video frame (when supported), then ticks. */
@@ -258,12 +261,14 @@ export class InferenceScheduler {
     const end = performance.now();
     this.stats.lastTickMs = end - t0;
     if (!this.anyModel()) return; // all disabled: stop ticking
-    this.schedule(Math.max(0, this.tickInterval() - (end - t0)));
+    this.schedule(this.tickDelay(end - t0));
   }
 
   private runHands(now: number): void {
     const v = this.video;
-    this.handCanvas.height = Math.max(1, Math.round((HAND_INPUT_WIDTH * v.videoHeight) / v.videoWidth));
+    const h = Math.max(1, Math.round((HAND_INPUT_WIDTH * v.videoHeight) / v.videoWidth));
+    // Resizing a canvas reallocates it; only when the video shape changes.
+    if (this.handCanvas.height !== h) this.handCanvas.height = h;
     const t = performance.now();
     try {
       // Unmirrored: the gesture layer mirrors positions itself.

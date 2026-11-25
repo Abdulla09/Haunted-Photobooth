@@ -1,4 +1,5 @@
 import { FilesetResolver, HandLandmarker } from '@mediapipe/tasks-vision';
+import { CONFIG } from '../app/config.ts';
 import { primaryHandIndex } from '../gesture/primaryHand.ts';
 
 /** Hands tracked per frame (one glove each). */
@@ -31,13 +32,28 @@ export class HandTracker {
   private landmarker: HandLandmarker | null = null;
   private lastVideoTs = -1;
 
+  /** GPU delegate first; if it cannot be created, the CPU (WASM) delegate. */
   async load(): Promise<void> {
     const vision = await FilesetResolver.forVisionTasks(WASM_PATH);
-    this.landmarker = await HandLandmarker.createFromOptions(vision, {
-      baseOptions: { modelAssetPath: HAND_MODEL_PATH, delegate: 'GPU' },
-      runningMode: 'VIDEO',
+    const common = {
+      runningMode: 'VIDEO' as const,
       numHands: NUM_HANDS,
-    });
+      minHandDetectionConfidence: CONFIG.HAND_MIN_DETECTION_CONFIDENCE,
+      minHandPresenceConfidence: CONFIG.HAND_MIN_PRESENCE_CONFIDENCE,
+      minTrackingConfidence: CONFIG.HAND_MIN_TRACKING_CONFIDENCE,
+    };
+    try {
+      this.landmarker = await HandLandmarker.createFromOptions(vision, {
+        baseOptions: { modelAssetPath: HAND_MODEL_PATH, delegate: 'GPU' },
+        ...common,
+      });
+    } catch (err) {
+      console.warn('Hand tracker GPU delegate unavailable, using CPU', err);
+      this.landmarker = await HandLandmarker.createFromOptions(vision, {
+        baseOptions: { modelAssetPath: HAND_MODEL_PATH, delegate: 'CPU' },
+        ...common,
+      });
+    }
   }
 
   /** Synchronous inference on the given reduced-size source. Throws on failure. */

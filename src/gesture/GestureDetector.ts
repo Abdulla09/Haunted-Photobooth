@@ -1,6 +1,6 @@
 import type { HandResult, Landmark } from '../inference/HandTracker';
 import { resolvePortalConfig } from '../portal/portalConfig';
-import { countLPose } from './framePose';
+import { countLPose, L_POSE_ENTER, L_POSE_KEEP } from './framePose';
 
 /** The empty hand list, shared and frozen. */
 export const NO_HANDS: readonly (readonly Landmark[])[] = Object.freeze([]);
@@ -28,36 +28,58 @@ export interface FrameGestureResult {
 }
 
 /**
- * Frame_Gesture hold detector. Time is injected through `nowMs`. The gesture
- * is active once exactly two hands, both in L_Pose, have been seen on every
- * update for at least `holdMs`, measured from the first update of the current
- * run. Any other update clears the run. An update with time going backwards
- * (or NaN) reports inactive; if it shows two L_Poses it starts a new run at
- * its own `nowMs`.
+ * Frame_Gesture hold detector. Time is injected through `nowMs`.
+ *
+ * - A run starts on an update with exactly two hands, both in L_Pose by the
+ *   L_POSE_ENTER thresholds. While a run is going, hands are tested with the
+ *   looser L_POSE_KEEP thresholds (easier to keep than to start).
+ * - The gesture is active on two-L updates once the run is at least `holdMs` old.
+ * - A failing update (a hand missing, an extra hand, a hand not in L) reports
+ *   inactive but only ends the run once failures have lasted `dropMs`
+ *   (measured from the first failing update to this one), so one or two dropped tracker
+ *   frames neither reset the hold nor need a new start. `dropMs` 0 ends the
+ *   run on the first failing update.
+ * - An update with time going backwards (or NaN) reports inactive and
+ *   restarts: a new run at its own `nowMs` if it shows two (entry) L_Poses.
+ *
+ * `aspect` is the hand input's width / height (see isLPose).
  */
 export class GestureDetector {
   private readonly holdMs: number;
+  private readonly dropMs: number;
   /** nowMs of the first update in the current run of two-L_Pose updates, or null. */
   private runStartMs: number | null = null;
+  /** nowMs of the first failing update since the run's last two-L update, or null. */
+  private failStartMs: number | null = null;
   private lastNowMs = -Infinity;
 
-  constructor(holdMs: number = resolvePortalConfig().frameHoldMs) {
+  constructor(holdMs: number = resolvePortalConfig().frameHoldMs, dropMs: number = resolvePortalConfig().frameDropMs) {
     this.holdMs = holdMs;
+    this.dropMs = dropMs;
   }
 
-  update(hands: readonly (readonly Landmark[])[], nowMs: number): FrameGestureResult {
-    const lPoseCount = countLPose(hands);
-    const twoL = hands.length === 2 && lPoseCount === 2;
+  update(hands: readonly (readonly Landmark[])[], nowMs: number, aspect = 1): FrameGestureResult {
     const backwards = Number.isNaN(nowMs) || nowMs < this.lastNowMs;
     this.lastNowMs = nowMs;
+    const keeping = this.runStartMs !== null && !backwards;
+    const lPoseCount = countLPose(hands, keeping ? L_POSE_KEEP : L_POSE_ENTER, aspect);
+    const twoL = hands.length === 2 && lPoseCount === 2;
     if (backwards) {
       this.runStartMs = twoL ? nowMs : null;
+      this.failStartMs = null;
       return { active: false, lPoseCount };
     }
     if (!twoL) {
-      this.runStartMs = null;
+      if (this.runStartMs !== null) {
+        if (this.failStartMs === null) this.failStartMs = nowMs;
+        if (nowMs - this.failStartMs >= this.dropMs) {
+          this.runStartMs = null;
+          this.failStartMs = null;
+        }
+      }
       return { active: false, lPoseCount };
     }
+    this.failStartMs = null;
     if (this.runStartMs === null) this.runStartMs = nowMs;
     return { active: nowMs - this.runStartMs >= this.holdMs, lPoseCount };
   }

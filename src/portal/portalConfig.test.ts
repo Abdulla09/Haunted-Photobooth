@@ -13,14 +13,15 @@ const TABLE: ReadonlyArray<{
   fallback: number;
   pick: (p: PortalParams) => number;
 }> = [
-  { key: 'FRAME_HOLD_MS', min: 100, max: 1000, fallback: 300, pick: (p) => p.frameHoldMs },
+  { key: 'FRAME_HOLD_MS', min: 100, max: 1000, fallback: 160, pick: (p) => p.frameHoldMs },
+  { key: 'FRAME_DROP_MS', min: 0, max: 500, fallback: 110, pick: (p) => p.frameDropMs },
   { key: 'PORTAL_CLOSE_COOLDOWN_MS', min: 0, max: 2000, fallback: 300, pick: (p) => p.closeCooldownMs },
   { key: 'PORTAL_MIN_AREA', min: 0.001, max: 0.25, fallback: 0.02, pick: (p) => p.minArea },
   { key: 'PORTAL_MIN_ASPECT', min: 0.05, max: 1.0, fallback: 0.25, pick: (p) => p.minAspect },
-  { key: 'PORTAL_GRACE_MS', min: 0, max: 1000, fallback: 200, pick: (p) => p.graceMs },
+  { key: 'PORTAL_GRACE_MS', min: 0, max: 1000, fallback: 250, pick: (p) => p.graceMs },
   { key: 'PORTAL_ANIM_MS', min: 1, max: 1000, fallback: 150, pick: (p) => p.animMs },
-  { key: 'PORTAL_SMOOTH_MIN_CUTOFF_HZ', min: 0.01, max: 30, fallback: 1.0, pick: (p) => p.smooth.minCutoffHz },
-  { key: 'PORTAL_SMOOTH_BETA', min: 0, max: 1000, fallback: 5.0, pick: (p) => p.smooth.beta },
+  { key: 'PORTAL_SMOOTH_MIN_CUTOFF_HZ', min: 0.01, max: 30, fallback: 1.2, pick: (p) => p.smooth.minCutoffHz },
+  { key: 'PORTAL_SMOOTH_BETA', min: 0, max: 1000, fallback: 20, pick: (p) => p.smooth.beta },
   { key: 'PORTAL_SMOOTH_D_CUTOFF_HZ', min: 0.01, max: 30, fallback: 1.0, pick: (p) => p.smooth.dCutoffHz },
 ];
 

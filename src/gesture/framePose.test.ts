@@ -1,7 +1,8 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import type { Landmark } from '../inference/HandTracker.ts';
-import { isLPose, L_POSE_LANDMARKS } from './framePose.ts';
+import { isLPose, L_POSE_ENTER, L_POSE_KEEP, L_POSE_LANDMARKS, type LPoseThresholds } from './framePose.ts';
+import { poseHand } from './handFixtures.ts';
 
 // ---------------------------------------------------------------------------
 // Shared reference model and generators (later properties reuse these).
@@ -33,17 +34,30 @@ function d2(a: Landmark, b: Landmark): number {
   return Math.hypot(a.x - b.x, a.y - b.y);
 }
 
-/** Independent restatement of Requirement 2.1, 2.3 and 2.5. */
-function referenceLPose(h: readonly Landmark[]): boolean {
+/**
+ * Independent restatement of Requirement 2.1, 2.3 and 2.5 with the tuned
+ * thresholds: index and thumb extended (tip / PIP ratio above the minimum),
+ * at least minCurled of middle / ring / pinky with a ratio below curlMax.
+ * (The original rule needed all three curled at ratio 1; real side-on L's
+ * often show a loosely bent ring or pinky, so entry now needs two of three.)
+ */
+function referenceLPose(h: readonly Landmark[], t: LPoseThresholds = L_POSE_ENTER): boolean {
   if (h.length < 21) return false;
   for (const i of L_POSE_LANDMARKS) {
     if (!Number.isFinite(h[i].x) || !Number.isFinite(h[i].y)) return false;
   }
-  return PAIRS.every(({ pip, tip, anchor, want }) => {
+  let curled = 0;
+  let extended = true;
+  for (const { pip, tip, anchor, want } of PAIRS) {
     const dt = d2(h[tip], h[anchor]);
     const dp = d2(h[pip], h[anchor]);
-    return want === 'farther' ? dt > dp : dt < dp;
-  });
+    if (want === 'closer') {
+      if (dt < t.curlMax * dp) curled++;
+    } else if (!(dt > (tip === 8 ? t.indexMin : t.thumbMin) * dp)) {
+      extended = false;
+    }
+  }
+  return extended && curled >= t.minCurled;
 }
 
 /**
@@ -131,7 +145,9 @@ function buildHand(spec: HandSpec): { hand: Landmark[]; expected: boolean } {
     }
   });
   const hand = g.map(([x, y], i) => ({ x: x / GRID, y: y / GRID, z: spec.z[i] }));
-  return { hand, expected: spec.pairs.every((p) => p.mode === 'ok') };
+  // Entry rule: index (pair 0) and thumb (pair 4) ok, at least two of the three curl pairs ok.
+  const ok = spec.pairs.map((p) => p.mode === 'ok');
+  return { hand, expected: ok[0] && ok[4] && ok.slice(1, 4).filter(Boolean).length >= 2 };
 }
 
 /** Hands near the L_Pose: each condition holds, fails, or ties exactly. */
@@ -313,5 +329,56 @@ describe('isLPose', () => {
     expect(isLPose(hand)).toBe(true);
     set(8, 0.5, 0.6); // index tip on the PIP: exact tie
     expect(isLPose(hand)).toBe(false);
+  });
+});
+
+describe('L_Pose hysteresis thresholds', () => {
+  it('the keep thresholds match the reference too, and are never stricter than entry', () => {
+    fc.assert(
+      fc.property(lPoseHand, ({ hand }) => {
+        expect(isLPose(hand, L_POSE_KEEP)).toBe(referenceLPose(hand, L_POSE_KEEP));
+        if (isLPose(hand, L_POSE_ENTER)) expect(isLPose(hand, L_POSE_KEEP)).toBe(true);
+      }),
+      RUNS,
+    );
+  });
+
+  it('fists and flat hands fail the keep thresholds as well', () => {
+    fc.assert(
+      fc.property(fistOrFlatHand, (hand) => {
+        expect(isLPose(hand, L_POSE_KEEP)).toBe(false);
+      }),
+      RUNS,
+    );
+  });
+});
+
+describe('L_Pose on realistic hand fixtures', () => {
+  const A = 16 / 9;
+  it('accepts an upright L, a mirrored hand, and tilts all the way round (aspect-corrected)', () => {
+    for (const flip of [false, true]) {
+      for (const angleDeg of [0, 20, -35, 45, 90, 135, 180, -90]) {
+        expect(isLPose(poseHand({ cx: 0.5, cy: 0.6, flip, angleDeg, aspect: A }), L_POSE_ENTER, A)).toBe(true);
+      }
+    }
+  });
+  it('accepts one loosely bent finger at entry, and a half-curled one while keeping', () => {
+    const oneStraight = poseHand({ cx: 0.5, cy: 0.6, aspect: A, fingers: ['curled', 'curled', 'straight'] });
+    expect(isLPose(oneStraight, L_POSE_ENTER, A)).toBe(true);
+    const twoHalf = poseHand({ cx: 0.5, cy: 0.6, aspect: A, fingers: ['curled', 'half', 'half'] });
+    expect(isLPose(twoHalf, L_POSE_ENTER, A)).toBe(false);
+    expect(isLPose(twoHalf, L_POSE_KEEP, A)).toBe(true);
+  });
+  it('a hand partly outside the frame (coordinates past 1) still classifies', () => {
+    expect(isLPose(poseHand({ cx: 0.97, cy: 1.02, angleDeg: -20, aspect: A }), L_POSE_ENTER, A)).toBe(true);
+  });
+  it('rejects an open hand, a fist, and an index curled into the palm', () => {
+    const open = poseHand({ cx: 0.5, cy: 0.6, aspect: A, fingers: ['straight', 'straight', 'straight'] });
+    expect(isLPose(open, L_POSE_ENTER, A)).toBe(false);
+    expect(isLPose(open, L_POSE_KEEP, A)).toBe(false);
+    const fist = poseHand({ cx: 0.5, cy: 0.6, aspect: A, indexCurled: true });
+    expect(isLPose(fist, L_POSE_KEEP, A)).toBe(false);
+    const peace = poseHand({ cx: 0.5, cy: 0.6, aspect: A, fingers: ['straight', 'straight', 'curled'] });
+    expect(isLPose(peace, L_POSE_ENTER, A)).toBe(false);
   });
 });
