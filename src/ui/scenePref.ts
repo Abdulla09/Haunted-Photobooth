@@ -59,15 +59,32 @@ export function saveMask(store: WriteStore | null | undefined, id: MaskId): void
   write(store, MASK_KEY, id);
 }
 
-/** '1' once the user has opened a portal (the gesture hint then waits longer). */
+/** Legacy: '1' once the user had opened a portal; read as one open. */
 export const PORTAL_OPENED_KEY = 'haunted-photobooth.portalOpened';
+/** How many portals the user has opened (the gesture hint stops after a couple). */
+export const PORTAL_OPENS_KEY = 'haunted-photobooth.portalOpens';
+/** '1' once the user dismissed the gesture hint (or opened the help). */
+export const HINT_DISMISSED_KEY = 'haunted-photobooth.hintDismissed';
+const MAX_COUNT = 9999;
 
-export function loadPortalOpened(store: ReadStore | null | undefined): boolean {
-  return read(store, PORTAL_OPENED_KEY) === '1';
+/** Stored open count (whole number 0 to 9999); the legacy flag counts as 1; anything else 0. */
+export function loadPortalOpens(store: ReadStore | null | undefined): number {
+  const v = read(store, PORTAL_OPENS_KEY);
+  const n = v !== null && /^\d{1,4}$/.test(v) ? Number(v) : 0;
+  return Math.max(n, read(store, PORTAL_OPENED_KEY) === '1' ? 1 : 0);
 }
 
-export function savePortalOpened(store: WriteStore | null | undefined): void {
-  write(store, PORTAL_OPENED_KEY, '1');
+export function savePortalOpens(store: WriteStore | null | undefined, count: number): void {
+  const n = Number.isFinite(count) ? Math.min(MAX_COUNT, Math.max(0, Math.floor(count))) : 0;
+  write(store, PORTAL_OPENS_KEY, String(n));
+}
+
+export function loadHintDismissed(store: ReadStore | null | undefined): boolean {
+  return read(store, HINT_DISMISSED_KEY) === '1';
+}
+
+export function saveHintDismissed(store: WriteStore | null | undefined): void {
+  write(store, HINT_DISMISSED_KEY, '1');
 }
 
 /** Recording length in seconds ('5' | '10' | '15'). */

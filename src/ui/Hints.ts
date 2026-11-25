@@ -1,14 +1,18 @@
 import type { PortalState } from '../portal/PortalController.ts';
+import { gestureArt } from './gestureArt.ts';
 
 /** Screen-reader-only label for the portal-gesture hint (14.6). */
-export const HINT_FRAME = 'Make a frame with the thumbs and index fingers of both hands to open the portal';
+export const HINT_FRAME =
+  'Make an L with each hand, index fingers up and thumbs pointing at each other, and hold still to open the portal between your fingertips. Tap to dismiss.';
 
 /** First visit: shown this soon after start (lets the camera image settle first). */
 export const HINT_FIRST_DELAY_MS = 1200;
-/** Shown again after this long without hands or a portal. */
-export const HINT_IDLE_MS = 8000;
-/** Once the user has opened a portal (ever, persisted), only after this long idle. */
-export const HINT_RETURNING_IDLE_MS = 25000;
+/** Before the first portal: shown again after this long without hands. */
+export const HINT_IDLE_MS = 15000;
+/** After one portal: only after this long idle. */
+export const HINT_RETURNING_IDLE_MS = 45000;
+/** After this many portal opens (persisted) the hint never shows again. */
+export const HINT_MAX_OPENS = 2;
 
 export interface HintInput {
   readonly portal: PortalState;
@@ -16,10 +20,12 @@ export interface HintInput {
   readonly screenVisible: boolean;
   /** At least one hand is tracked this frame. */
   readonly handsVisible: boolean;
-  /** Countdown / recording running, or a picker strip / preview open. */
+  /** Countdown / recording running, or a picker strip / preview / help open. */
   readonly busy: boolean;
-  /** The user has opened a portal at least once (localStorage). */
-  readonly everOpened: boolean;
+  /** Portals opened so far (persisted across visits). */
+  readonly opens: number;
+  /** The user tapped the hint away (or opened the help), persisted. */
+  readonly dismissed: boolean;
   /** Hands or a portal were seen since the app started. */
   readonly hadActivity: boolean;
   /** Time since hands or a portal were last seen (or since start). */
@@ -27,55 +33,25 @@ export interface HintInput {
 }
 
 /** How long the app must be idle before the hint shows. */
-export function hintDelayMs(everOpened: boolean, hadActivity: boolean): number {
-  if (everOpened) return HINT_RETURNING_IDLE_MS;
+export function hintDelayMs(opens: number, hadActivity: boolean): number {
+  if (opens > 0) return HINT_RETURNING_IDLE_MS;
   return hadActivity ? HINT_IDLE_MS : HINT_FIRST_DELAY_MS;
 }
 
 /**
- * 14.6: the animated portal-gesture hint shows only while the portal is
- * closed, no hand is tracked, nothing else is going on, and the app has been
- * idle for hintDelayMs. It fades out as soon as a hand appears.
+ * 14.6: the animated portal-gesture hint shows only while it is still
+ * wanted (not dismissed, fewer than HINT_MAX_OPENS portals so far), the
+ * portal is closed, no hand is tracked, nothing else is going on, and the
+ * app has been idle for hintDelayMs. It fades out as soon as a hand appears.
  */
 export function hintVisible(i: HintInput): boolean {
+  if (i.dismissed || !(i.opens < HINT_MAX_OPENS)) return false;
   if (i.screenVisible || i.portal !== 'closed' || i.handsVisible || i.busy) return false;
-  return Number.isFinite(i.idleMs) && i.idleMs >= hintDelayMs(i.everOpened, i.hadActivity);
+  return Number.isFinite(i.idleMs) && i.idleMs >= hintDelayMs(i.opens, i.hadActivity);
 }
 
-/**
- * One hand (back view) around its thumb / index crotch at (0, 0): the index
- * finger runs up the portal's left edge, the thumb along its bottom edge,
- * the curled fingers and palm sit outside the corner (down-left).
- */
-const HAND_SHAPES =
-  '<rect class="hh-palm" x="-31" y="-10" width="27" height="33" rx="10"/>' +
-  '<line x1="-6" y1="-6" x2="-6" y2="-46"/>' +
-  '<line x1="-8" y1="15" x2="30" y2="6"/>' +
-  '<line class="hh-curl" x1="-28" y1="-6" x2="-34" y2="-6"/>' +
-  '<line class="hh-curl" x1="-28" y1="3" x2="-35" y2="3"/>' +
-  '<line class="hh-curl" x1="-28" y1="12" x2="-34" y2="12"/>';
-const HAND =
-  `<g class="hh-ink">${HAND_SHAPES}</g>` +
-  `<g class="hh-skin">${HAND_SHAPES}<path class="hh-crease" d="M-25 -4 H-12 M-25 4 H-12 M-25 12 H-13"/></g>`;
-
-/**
- * Animated hint (no text): two hands, each an L of thumb and index finger,
- * start close together and pull apart to opposite corners while the glowing
- * portal border (white core, red / cyan plates) grows between them.
- */
-export const HINT_SVG =
-  '<svg class="hint-anim" viewBox="0 0 240 170" aria-hidden="true" focusable="false">' +
-  '<defs><filter id="hint-glow" x="-30%" y="-30%" width="160%" height="160%">' +
-  '<feGaussianBlur stdDeviation="3.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>' +
-  '<g class="hint-portal">' +
-  '<rect class="hp-fill" x="45" y="35" width="150" height="100" rx="3"/>' +
-  '<rect class="hp-red" x="43.5" y="35" width="150" height="100" rx="3" vector-effect="non-scaling-stroke"/>' +
-  '<rect class="hp-cyan" x="46.5" y="35" width="150" height="100" rx="3" vector-effect="non-scaling-stroke"/>' +
-  '<rect class="hp-core" x="45" y="35" width="150" height="100" rx="3" filter="url(#hint-glow)" vector-effect="non-scaling-stroke"/>' +
-  '</g>' +
-  `<g transform="translate(45 135)"><g class="hint-hand">${HAND}</g></g>` +
-  `<g transform="translate(195 35) rotate(180)"><g class="hint-hand">${HAND}</g></g>` +
-  '</svg>';
+/** The hint's illustration (same art as the help overlay). */
+export const HINT_SVG = gestureArt('hint-anim', 'hint');
 
 export interface HintFrame {
   readonly nowMs: number;
@@ -84,42 +60,70 @@ export interface HintFrame {
   readonly busy: boolean;
 }
 
+export interface HintStore {
+  /** A portal opened; `count` is the new total. */
+  onOpen(count: number): void;
+  /** The user dismissed the hint. */
+  onDismiss(): void;
+}
+
 /**
  * Centre-low animated gesture hint (HTML, outside the Output_Canvas so it is
- * never recorded). Tracks idle time and whether the user has ever opened a
- * portal (persisted through the callbacks); toggles a CSS class so the hint
- * fades in and out.
+ * never recorded). Counts portal opens (closed -> opening transitions) and
+ * persists them and a dismissal through `store`; toggles a CSS class so the
+ * hint fades in and out. Tap the hint to dismiss it for good.
  */
 export class Hints {
   private readonly el: HTMLElement;
-  private readonly onFirstOpen: () => void;
-  private everOpened: boolean;
+  private readonly store: HintStore;
+  private opens: number;
+  private dismissed: boolean;
   private screenVisible = false;
   private hadActivity = false;
   private lastActiveMs: number | null = null;
+  private lastPortal: PortalState = 'closed';
   private shown = false;
   private last: HintFrame = { nowMs: 0, portal: 'closed', handsVisible: false, busy: false };
+  /** Called when the hint appears or hides. */
+  onShowChange: ((shown: boolean) => void) | null = null;
 
-  constructor(el: HTMLElement, everOpened: boolean, onFirstOpen: () => void) {
+  constructor(el: HTMLElement, opens: number, dismissed: boolean, store: HintStore) {
     this.el = el;
-    this.everOpened = everOpened;
-    this.onFirstOpen = onFirstOpen;
+    this.opens = opens;
+    this.dismissed = dismissed;
+    this.store = store;
     el.classList.add('hint');
     el.innerHTML = `${HINT_SVG}<span class="sr-only"></span>`;
+    el.addEventListener('click', () => {
+      if (this.shown) this.dismiss();
+    });
+  }
+
+  get visible(): boolean {
+    return this.shown;
   }
 
   /** Called once per display frame. */
   update(f: HintFrame): void {
     this.last = f;
     if (this.lastActiveMs === null) this.lastActiveMs = f.nowMs;
-    if (f.portal !== 'closed' && !this.everOpened) {
-      this.everOpened = true;
-      this.onFirstOpen();
+    if (f.portal !== 'closed' && this.lastPortal === 'closed') {
+      this.opens++;
+      this.store.onOpen(this.opens);
     }
+    this.lastPortal = f.portal;
     if (f.handsVisible || f.portal !== 'closed') {
       this.hadActivity = true;
       this.lastActiveMs = f.nowMs;
     }
+    this.render();
+  }
+
+  /** Hides the hint for good (persisted). */
+  dismiss(): void {
+    if (this.dismissed) return;
+    this.dismissed = true;
+    this.store.onDismiss();
     this.render();
   }
 
@@ -136,7 +140,8 @@ export class Hints {
       screenVisible: this.screenVisible,
       handsVisible: f.handsVisible,
       busy: f.busy,
-      everOpened: this.everOpened,
+      opens: this.opens,
+      dismissed: this.dismissed,
       hadActivity: this.hadActivity,
       idleMs: f.nowMs - (this.lastActiveMs ?? f.nowMs),
     });
@@ -146,5 +151,6 @@ export class Hints {
     // Live region: announce once per appearance.
     const sr = this.el.querySelector('.sr-only');
     if (sr) sr.textContent = show ? HINT_FRAME : '';
+    this.onShowChange?.(show);
   }
 }

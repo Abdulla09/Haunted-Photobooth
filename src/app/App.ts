@@ -20,6 +20,7 @@ import { CLIP_OPTIONS, CLIP_PICKER_LABEL, clipFromId, clipId, type ClipId } from
 import { ControlBar } from '../ui/ControlBar'
 import { RecordingPreview } from '../ui/RecordingPreview'
 import { DebugOverlay } from '../ui/DebugOverlay'
+import { HelpOverlay } from '../ui/HelpOverlay'
 import { Hints } from '../ui/Hints'
 import { RecordButton } from '../ui/RecordButton'
 import { PickerGroup, ScenePicker } from '../ui/ScenePicker'
@@ -36,11 +37,13 @@ import {
   loadBackground,
   loadClipLength,
   loadMask,
-  loadPortalOpened,
+  loadHintDismissed,
+  loadPortalOpens,
   saveBackground,
   saveClipLength,
   saveMask,
-  savePortalOpened,
+  saveHintDismissed,
+  savePortalOpens,
 } from '../ui/scenePref'
 import { PermissionScreen } from '../ui/PermissionScreen'
 import { WebGLMissingScreen } from '../ui/WebGLMissingScreen'
@@ -67,9 +70,11 @@ export class App {
   private readonly overlays = byId('overlays')
   private readonly screens = byId('screens')
 
-  private readonly hints = new Hints(byId('hint'), loadPortalOpened(browserStorage()), () =>
-    savePortalOpened(browserStorage()),
-  )
+  private readonly hints = new Hints(byId('hint'), loadPortalOpens(browserStorage()), loadHintDismissed(browserStorage()), {
+    onOpen: (n) => savePortalOpens(browserStorage(), n),
+    onDismiss: () => saveHintDismissed(browserStorage()),
+  })
+  private readonly help = new HelpOverlay(byId('help'))
   private readonly gestures = new GestureDetector()
   private readonly portal = new PortalController()
   private readonly handSlot = new LatestSlot<HandResult>()
@@ -120,6 +125,14 @@ export class App {
   private readonly onKeyDown = (e: KeyboardEvent): void => this.handleKey(e)
 
   async start(): Promise<void> {
+    // Help: the '?' pulses while the gesture hint shows; opening it retires the hint.
+    this.hints.onShowChange = (shown) => this.help.setPulse(shown)
+    this.help.onToggle = (open) => {
+      if (open) {
+        this.pickers.closeAll()
+        this.hints.dismiss()
+      }
+    }
     // Keyboard and lifecycle listeners are active from the start.
     window.addEventListener('keydown', this.onKeyDown)
     window.addEventListener('resize', this.onResize)
@@ -192,6 +205,8 @@ export class App {
   }
 
   private handleKey(e: KeyboardEvent): void {
+    // The help dialog handles its own keys; no shortcuts while it is open.
+    if (this.help.isOpen) return
     const plain = !e.ctrlKey && !e.metaKey && !e.altKey
     const onControl = e.target instanceof HTMLButtonElement || e.target instanceof HTMLInputElement
     if (e.key === 'Escape') {
@@ -313,7 +328,7 @@ export class App {
       nowMs,
       portal: view.state,
       handsVisible: hands.length > 0,
-      busy: (this.recordButton?.busy ?? false) || this.pickers.anyOpen || (this.preview?.isOpen ?? false),
+      busy: (this.recordButton?.busy ?? false) || this.pickers.anyOpen || (this.preview?.isOpen ?? false) || this.help.isOpen,
     })
     this.recordButton?.setInvite(view.state === 'open')
 
@@ -424,6 +439,7 @@ export class App {
     this.recorder?.dispose()
     this.recordButton?.dispose()
     this.preview?.dispose()
+    this.help.dispose()
     this.clipPicker?.dispose()
     this.bgPicker?.dispose()
     this.maskPicker?.dispose()

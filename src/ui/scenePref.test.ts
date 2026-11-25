@@ -7,13 +7,17 @@ import {
   loadBackground,
   loadClipLength,
   loadMask,
-  loadPortalOpened,
+  loadHintDismissed,
+  loadPortalOpens,
+  HINT_DISMISSED_KEY,
   MASK_KEY,
   PORTAL_OPENED_KEY,
   saveBackground,
   saveClipLength,
   saveMask,
-  savePortalOpened,
+  saveHintDismissed,
+  savePortalOpens,
+  PORTAL_OPENS_KEY,
 } from './scenePref';
 
 function memoryStore(): Pick<Storage, 'getItem' | 'setItem'> {
@@ -103,14 +107,31 @@ describe('scene preferences', () => {
     expect(loadClipLength(bad)).toBe(10);
     expect(() => saveClipLength(bad, 5)).not.toThrow();
   });
-  it('remembers that a portal was opened; false when unknown or storage is blocked', () => {
+  it('counts portal opens; the legacy opened flag reads as one; 0 when unknown or blocked', () => {
     const s = memoryStore();
-    expect(loadPortalOpened(s)).toBe(false);
-    savePortalOpened(s);
-    expect(s.getItem(PORTAL_OPENED_KEY)).toBe('1');
-    expect(loadPortalOpened(s)).toBe(true);
-    expect(loadPortalOpened(null)).toBe(false);
-    expect(loadPortalOpened(bad)).toBe(false);
-    expect(() => savePortalOpened(bad)).not.toThrow();
+    expect(loadPortalOpens(s)).toBe(0);
+    s.setItem(PORTAL_OPENED_KEY, '1');
+    expect(loadPortalOpens(s)).toBe(1);
+    savePortalOpens(s, 3);
+    expect(s.getItem(PORTAL_OPENS_KEY)).toBe('3');
+    expect(loadPortalOpens(s)).toBe(3);
+    for (const v of ['-1', 'x', '1.5', '', '123456']) {
+      s.setItem(PORTAL_OPENS_KEY, v);
+      expect(loadPortalOpens(s)).toBe(1); // legacy flag still set
+    }
+    savePortalOpens(s, Number.NaN);
+    expect(s.getItem(PORTAL_OPENS_KEY)).toBe('0');
+    expect(loadPortalOpens(null)).toBe(0);
+    expect(loadPortalOpens(bad)).toBe(0);
+    expect(() => savePortalOpens(bad, 2)).not.toThrow();
+  });
+  it('remembers a dismissed hint', () => {
+    const s = memoryStore();
+    expect(loadHintDismissed(s)).toBe(false);
+    saveHintDismissed(s);
+    expect(s.getItem(HINT_DISMISSED_KEY)).toBe('1');
+    expect(loadHintDismissed(s)).toBe(true);
+    expect(loadHintDismissed(bad)).toBe(false);
+    expect(() => saveHintDismissed(bad)).not.toThrow();
   });
 });
