@@ -12,7 +12,7 @@ export interface MaskResult {
   center: Point;
 }
 
-export const SEGMENTER_MODEL_PATH = '/models/selfie_segmenter.tflite';
+export const SEGMENTER_MODEL_PATH = `${import.meta.env.BASE_URL}models/selfie_segmenter.tflite`;
 
 /** Wraps the MediaPipe ImageSegmenter (GPU delegate, same-origin assets). */
 export class Segmenter {

@@ -664,19 +664,54 @@
     ],
     "19. Final checkpoint - All phases complete": [
       {
-        "executionId": "9b53a6a0-2df1-4df5-a5ad-8747fab2a316",
+        "executionId": "c55f85c6-a316-4e0a-a161-3ad71615b670",
         "chatSessionId": "sess_ed34b80b-5d52-4fbe-9c6d-af76547f4bf1",
-        "timestamp": 1794135661042
+        "timestamp": 1795251285558
       },
       {
-        "executionId": "9b53a6a0-2df1-4df5-a5ad-8747fab2a316",
+        "executionId": "c55f85c6-a316-4e0a-a161-3ad71615b670",
         "chatSessionId": "sess_ed34b80b-5d52-4fbe-9c6d-af76547f4bf1",
-        "timestamp": 1794135725125
+        "timestamp": 1795266288919
       },
       {
-        "executionId": "c5905769-c9d7-427d-afc0-61c6d6ac4740",
+        "executionId": "29ba1031-d8f3-42aa-aa16-b798d89a58dc",
         "chatSessionId": "sess_ed34b80b-5d52-4fbe-9c6d-af76547f4bf1",
-        "timestamp": 1794143836957
+        "timestamp": 1795317344663
+      },
+      {
+        "executionId": "29ba1031-d8f3-42aa-aa16-b798d89a58dc",
+        "chatSessionId": "sess_ed34b80b-5d52-4fbe-9c6d-af76547f4bf1",
+        "timestamp": 1795327161021
+      },
+      {
+        "executionId": "7f6a39f1-f176-4f12-96dc-65af4e53cfb1",
+        "chatSessionId": "sess_ed34b80b-5d52-4fbe-9c6d-af76547f4bf1",
+        "timestamp": 1795346013302
+      },
+      {
+        "executionId": "0f6c3e06-df9d-4cfc-9e4b-6c7c8bc785ba",
+        "chatSessionId": "sess_ed34b80b-5d52-4fbe-9c6d-af76547f4bf1",
+        "timestamp": 1795599990277
+      },
+      {
+        "executionId": "63e49a1c-1289-4bfd-95b6-b03a00f63a36",
+        "chatSessionId": "sess_ed34b80b-5d52-4fbe-9c6d-af76547f4bf1",
+        "timestamp": 1795601775599
+      },
+      {
+        "executionId": "63e49a1c-1289-4bfd-95b6-b03a00f63a36",
+        "chatSessionId": "sess_ed34b80b-5d52-4fbe-9c6d-af76547f4bf1",
+        "timestamp": 1795604187086
+      },
+      {
+        "executionId": "32a0904e-3967-4639-b86a-0688f0e8234d",
+        "chatSessionId": "sess_ed34b80b-5d52-4fbe-9c6d-af76547f4bf1",
+        "timestamp": 1795606949655
+      },
+      {
+        "executionId": "32a0904e-3967-4639-b86a-0688f0e8234d",
+        "chatSessionId": "sess_ed34b80b-5d52-4fbe-9c6d-af76547f4bf1",
+        "timestamp": 1795611007746
       }
     ],
     "18. Phase 6: Recording": [

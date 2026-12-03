@@ -1,0 +1,38 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;background:#fff;width:1700px;height:760px;overflow:hidden}
+svg{display:block;font-family:"Segoe UI",Arial,sans-serif}
+.t{font-size:19px;font-weight:600;fill:#0A0A10}
+.s{font-size:15px;fill:#5E6E72}
+.g{font-size:17px;font-weight:700;fill:#0A0A10;letter-spacing:.3px}
+.l{font-size:14px;fill:#0A0A10}
+.h{font-size:28px;font-weight:800;fill:#0A0A10}
+</style></head><body><svg width="1700" height="760" viewBox="0 0 1700 760" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<marker id="a" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path d="M1 1 L11 6 L1 11" fill="none" stroke="#0A0A10" stroke-width="1.8"/></marker>
+<marker id="ar" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path d="M1 1 L11 6 L1 11" fill="none" stroke="#BE121D" stroke-width="1.8"/></marker>
+</defs>
+<text class="h" x="40" y="52">What happens on every display frame</text>
+<rect x="60" y="300" width="230" height="100" rx="12" fill="#FFF7D6" stroke="#0A0A10" stroke-width="1.8"/>
+<text class="t" x="175" y="346" text-anchor="middle">New display frame</text>
+<text class="s" x="175" y="370" text-anchor="middle">requestAnimationFrame</text><polygon points="440,290 560,350 440,410 320,350" fill="#fff" stroke="#0A0A10" stroke-width="1.8"/><text class="t" x="440" y="345" text-anchor="middle" style="font-size:17px">Portal</text><text class="t" x="440" y="367" text-anchor="middle" style="font-size:17px">closed?</text><path d="M290 350 L320 350" fill="none" stroke="#0A0A10" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#a)"/>
+<rect x="640" y="110" width="300" height="90" rx="12" fill="#fff" stroke="#0A0A10" stroke-width="1.8"/>
+<text class="t" x="790" y="151" text-anchor="middle">Feed pass</text>
+<text class="s" x="790" y="175" text-anchor="middle">mirrored camera → screen</text><path d="M440 290 L440 155 L640 155" fill="none" stroke="#0A0A10" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#a)"/>
+<text class="l" x="455" y="230" text-anchor="start" >yes</text><polygon points="760,410 880,470 760,530 640,470" fill="#fff" stroke="#0A0A10" stroke-width="1.8"/><text class="t" x="760" y="465" text-anchor="middle" style="font-size:16px">New 12 fps</text><text class="t" x="760" y="487" text-anchor="middle" style="font-size:16px">tick?</text><path d="M440 410 L440 470 L640 470" fill="none" stroke="#0A0A10" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#a)"/>
+<text class="l" x="455" y="455" text-anchor="start" >no: opening, open or closing</text><rect x="960" y="250" width="420" height="200" rx="16" fill="#FFF7D6" stroke="#0A0A10" stroke-width="1.8"/><text class="t" x="1170" y="282" text-anchor="middle">Comic scene → offscreen texture</text><rect x="980" y="300" width="180" height="60" rx="12" fill="#fff" stroke="#0A0A10" stroke-width="1.8"/>
+<text class="t" x="1070" y="337" text-anchor="middle">1  Background</text>
+<rect x="1180" y="300" width="180" height="60" rx="12" fill="#fff" stroke="#0A0A10" stroke-width="1.8"/>
+<text class="t" x="1270" y="337" text-anchor="middle">2  Figure</text>
+<rect x="980" y="375" width="180" height="60" rx="12" fill="#fff" stroke="#0A0A10" stroke-width="1.8"/>
+<text class="t" x="1070" y="412" text-anchor="middle">3  Mask (3D)</text>
+<rect x="1180" y="375" width="180" height="60" rx="12" fill="#fff" stroke="#0A0A10" stroke-width="1.8"/>
+<text class="t" x="1270" y="412" text-anchor="middle">4  Print grade</text>
+<path d="M760 410 L760 350 L960 350" fill="none" stroke="#0A0A10" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#a)"/>
+<text class="l" x="775" y="385" text-anchor="start" >yes</text><text class="s" x="1170" y="475" text-anchor="middle">also on the frame the portal opens, or after a new mask / background</text><rect x="960" y="560" width="420" height="90" rx="12" fill="#fff" stroke="#0A0A10" stroke-width="1.8"/>
+<text class="t" x="1170" y="601" text-anchor="middle">Hold the last comic image</text>
+<text class="s" x="1170" y="625" text-anchor="middle">drawn on twos, like hand animation</text><path d="M760 530 L760 605 L960 605" fill="none" stroke="#0A0A10" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#a)"/>
+<text class="l" x="775" y="585" text-anchor="start" >no</text><rect x="1430" y="330" width="230" height="120" rx="12" fill="#FFD21E" stroke="#0A0A10" stroke-width="1.8"/>
+<text class="t" x="1545" y="386" text-anchor="middle">Portal composite</text>
+<text class="s" x="1545" y="410" text-anchor="middle">feed outside · comic inside</text><text class="s" x="1545" y="432" text-anchor="middle">white border + red/cyan</text><path d="M1380 390 L1430 390" fill="none" stroke="#0A0A10" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M1380 605 L1545 605 L1545 450" fill="none" stroke="#0A0A10" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#a)"/>
+<text class="s" x="850" y="720" text-anchor="middle" style="font-size:16px">The screen updates every display frame, so the portal edge tracks your hands smoothly, while the comic world inside it moves at a stepped 12 fps.</text></svg></body></html>

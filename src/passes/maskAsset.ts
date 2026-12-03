@@ -17,8 +17,8 @@ export interface MaskAssetUrl {
 }
 
 export const SKULL_ASSET_URL: MaskAssetUrl = {
-  header: '/models/skull.json',
-  bin: '/models/skull.bin',
+  header: `${import.meta.env.BASE_URL}models/skull.json`,
+  bin: `${import.meta.env.BASE_URL}models/skull.bin`,
 };
 
 /**
@@ -31,8 +31,8 @@ export const SKULL_ASSET_URL: MaskAssetUrl = {
  * the candle position inside, header.drips: wet streaks on the skin (model cm).
  */
 export const PUMPKIN_ASSET_URL: MaskAssetUrl = {
-  header: '/models/pumpkin.json',
-  bin: '/models/pumpkin.bin',
+  header: `${import.meta.env.BASE_URL}models/pumpkin.json`,
+  bin: `${import.meta.env.BASE_URL}models/pumpkin.bin`,
 };
 
 /**
@@ -44,8 +44,8 @@ export const PUMPKIN_ASSET_URL: MaskAssetUrl = {
  * nearest panel seam (cm) and its kind; header.holes: punched hole centres.
  */
 export const PLAGUE_ASSET_URL: MaskAssetUrl = {
-  header: '/models/plague.json',
-  bin: '/models/plague.bin',
+  header: `${import.meta.env.BASE_URL}models/plague.json`,
+  bin: `${import.meta.env.BASE_URL}models/plague.bin`,
 };
 
 /**
@@ -59,8 +59,8 @@ export const PLAGUE_ASSET_URL: MaskAssetUrl = {
  * landmarks, model cm).
  */
 export const MUMMY_ASSET_URL: MaskAssetUrl = {
-  header: '/models/mummy.json',
-  bin: '/models/mummy.bin',
+  header: `${import.meta.env.BASE_URL}models/mummy.json`,
+  bin: `${import.meta.env.BASE_URL}models/mummy.bin`,
 };
 
 interface Range {

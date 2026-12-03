@@ -1,0 +1,28 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;background:#fff;width:1600px;height:820px;overflow:hidden}
+svg{display:block;font-family:"Segoe UI",Arial,sans-serif}
+.t{font-size:19px;font-weight:600;fill:#0A0A10}
+.s{font-size:15px;fill:#5E6E72}
+.g{font-size:17px;font-weight:700;fill:#0A0A10;letter-spacing:.3px}
+.l{font-size:14px;fill:#0A0A10}
+.h{font-size:28px;font-weight:800;fill:#0A0A10}
+</style></head><body><svg width="1600" height="820" viewBox="0 0 1600 820" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<marker id="a" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path d="M1 1 L11 6 L1 11" fill="none" stroke="#0A0A10" stroke-width="1.8"/></marker>
+<marker id="ar" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path d="M1 1 L11 6 L1 11" fill="none" stroke="#BE121D" stroke-width="1.8"/></marker>
+</defs>
+<text class="h" x="40" y="52">The portal gesture as a state machine</text>
+<rect x="120" y="360" width="260" height="100" rx="12" fill="#fff" stroke="#0A0A10" stroke-width="1.8"/>
+<text class="t" x="250" y="406" text-anchor="middle">Closed</text>
+<text class="s" x="250" y="430" text-anchor="middle">plain mirror</text><rect x="670" y="130" width="260" height="100" rx="12" fill="#FFF7D6" stroke="#0A0A10" stroke-width="1.8"/>
+<text class="t" x="800" y="176" text-anchor="middle">Opening</text>
+<text class="s" x="800" y="200" text-anchor="middle">portal grows, 150 ms</text><rect x="1220" y="360" width="260" height="100" rx="12" fill="#FFD21E" stroke="#0A0A10" stroke-width="1.8"/>
+<text class="t" x="1350" y="406" text-anchor="middle">Open</text>
+<text class="s" x="1350" y="430" text-anchor="middle">comic world inside</text><rect x="670" y="590" width="260" height="100" rx="12" fill="#FFF7D6" stroke="#0A0A10" stroke-width="1.8"/>
+<text class="t" x="800" y="636" text-anchor="middle">Closing</text>
+<text class="s" x="800" y="660" text-anchor="middle">portal shrinks, 150 ms</text><path d="M250 360 L250 180 L670 180" fill="none" stroke="#0A0A10" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#a)"/>
+<text class="l" x="270" y="232">both hands in an L for 160 ms</text><text class="l" x="270" y="254">fingertip quad big enough</text><text class="l" x="270" y="276">300 ms since the last close</text><path d="M930 180 L1350 180 L1350 360" fill="none" stroke="#0A0A10" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#a)"/>
+<text class="l" x="1140" y="168" text-anchor="middle" >ease-out finished</text><path d="M1350 460 L1350 640 L930 640" fill="none" stroke="#0A0A10" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#a)"/>
+<text class="l" x="1365" y="560">no valid L for more than</text><text class="l" x="1365" y="582">250 ms (grace)</text><path d="M800 230 L800 590" fill="none" stroke="#BE121D" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#ar)"/>
+<text class="l" x="815" y="400" fill="#BE121D">hands drop while opening</text><text class="l" x="815" y="422" fill="#BE121D">(after the same 250 ms grace)</text><path d="M670 640 L250 640 L250 460" fill="none" stroke="#0A0A10" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#a)"/>
+<text class="l" x="270" y="560">close finished,</text><text class="l" x="270" y="582">cooldown starts</text><path d="M1480 390 C1570 360 1570 460 1480 430" fill="none" stroke="#0A0A10" stroke-width="1.8" marker-end="url(#a)"/><text class="l" x="1590" y="490" text-anchor="end">stays open: every frame the corners</text><text class="l" x="1590" y="512" text-anchor="end">follow your fingertips (One Euro filter)</text><text class="s" x="800" y="740" text-anchor="middle" style="font-size:16px">While closing, input is ignored until the portal is shut. 1 to 3 lost tracker frames (up to 110 ms) never break the L.</text></svg></body></html>

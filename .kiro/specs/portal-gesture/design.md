@@ -2,7 +2,7 @@
 
 ## Overview
 
-The Portal replaces the fist trigger, the full-screen Monster mode and the Shatter transition. The App always shows the plain mirrored feed. When the user holds both hands in an L shape for 300 ms, the four fingertips (thumb and index of each hand) define a quadrilateral. Inside it the App shows the live Spider-Verse comic render (`targets.grade`); outside it shows the plain feed. A thin glowing border with red / cyan misregistration outlines the quad. Dropping the frame closes the portal after a 200 ms grace period and a 150 ms shrink.
+The Portal replaces the fist trigger, the full-screen Monster mode and the Shatter transition. The App always shows the plain mirrored feed. When the user holds both hands in an L shape for 300 ms, the four fingertips (thumb and index of each hand) define a quadrilateral. Inside it the App shows the live halftone comic render (`targets.grade`); outside it shows the plain feed. A thin glowing border with red / cyan misregistration outlines the quad. Dropping the frame closes the portal after a 200 ms grace period and a 150 ms shrink.
 
 The design adds pure, injectable-time modules for every decision (L-pose, hold detection, corner geometry, smoothing, validation, lifecycle), so almost all requirements are tested with Vitest and fast-check without a GPU. The GPU part is a single new full-screen pass, `PortalCompositePass`, that writes the final image to the default framebuffer while the portal is active. The existing comic passes and their shaders stay unchanged, except that their `enabled()` checks drop the removed `frame.mode` field.
 
@@ -64,7 +64,7 @@ flowchart TD
     FS --> PL[Pipeline.render]
     PL -- closed --> FEED[FeedPass → default FB]
     PL -- active --> CS{fresh render needed?<br/>new twos index, just opened,<br/>resize, background toggled}
-    CS -- yes --> COMIC[ComicBackground, ComicFigure, SpiderMask → targets.monster<br/>ComicGrade → targets.grade]
+    CS -- yes --> COMIC[ComicBackground, ComicFigure, Skull → targets.monster<br/>ComicGrade → targets.grade]
     CS -- no --> HOLD[keep targets.grade]
     COMIC --> PCP
     HOLD --> PCP
@@ -131,7 +131,7 @@ All new TypeScript follows the existing style: explicit field assignments in con
 | `src/shaders/point_in_quad.glsl` | new | Include snippet: `pointInQuad` and `segDist` |
 | `src/passes/Pass.ts` | changed | `FrameState` fields removed / `portal` added |
 | `src/passes/Pipeline.ts` | changed | Normal / portal lists, scheduling |
-| `src/passes/ComicBackgroundPass.ts`, `ComicFigurePass.ts`, `ComicGradePass.ts`, `SpiderMaskPass.ts` | changed (`enabled()` only) | No `frame.mode` |
+| `src/passes/ComicBackgroundPass.ts`, `ComicFigurePass.ts`, `ComicGradePass.ts`, `SkullPass.ts` | changed (`enabled()` only) | No `frame.mode` |
 | `src/app/App.ts` | changed | Wiring, key handler, targets |
 | `src/app/config.ts` | changed | Keys removed / added |
 | `src/ui/Hints.ts` | changed | Frame icon, `hintKind` pure function |
@@ -434,7 +434,7 @@ export class PortalCompositePass implements RenderPass {
 1. `q = frame.portal.quad`, `s = frame.portal.scale`. If `q` is null, `s` is treated as 0.
 2. `gl = toGl` of each corner of `scaleQuad(q, s)` with `frame.size` (10.3, 5.4). `frame.size` is the canvas size for the current frame, set by `ensureCanvasSize` before rendering, so the first frame after a resize already uses the new size.
 3. `film = filmFrame(frame.twos)` (cached per `twos`, as in ComicGradePass) for `uOffset` (11.5).
-4. `GlState.begin(gl, null, 'off', frame.size)`; bind `frame.textures.video` on unit 0 (`uVideo`), `frame.targets.grade.tex` on unit 1 (`uGrade`); set `uQ0`..`uQ3`, `uScale`, `uOffset`, `uRed` = `SPIDER_VEC3.red`, `uCyan` = `SPIDER_VEC3.cyan`, `uWhite` = `SPIDER_VEC3.white`; draw the full-screen triangle.
+4. `GlState.begin(gl, null, 'off', frame.size)`; bind `frame.textures.video` on unit 0 (`uVideo`), `frame.targets.grade.tex` on unit 1 (`uGrade`); set `uQ0`..`uQ3`, `uScale`, `uOffset`, `uRed` = `PALETTE_VEC3.printRed`, `uCyan` = `PALETTE_VEC3.cyan`, `uWhite` = `PALETTE_VEC3.white`; draw the full-screen triangle.
 5. Unbind unit 1, `activeTexture(TEXTURE0)`, unbind unit 0, so `assertBaseline` stays quiet.
 
 Shader outline (`portal_composite.frag.glsl`, GL_Space px, y up):
@@ -548,7 +548,7 @@ export class Pipeline {
 
 Removed: `monster`, `transitioning`, `listFor`, `beginShatter`, `shatter`, `lastMode`, the second `FeedPass`, the `Mode` and `generateWedges` imports (15.4).
 
-Comic pass `enabled()` after the change (12.9): `ComicBackgroundPass`, `ComicFigurePass`, `ComicGradePass` return `true` (with the parameter renamed `_frame`); `SpiderMaskPass` returns `this.ready && frame.face.valid`.
+Comic pass `enabled()` after the change (12.9): `ComicBackgroundPass`, `ComicFigurePass`, `ComicGradePass` return `true` (with the parameter renamed `_frame`); `SkullPass` returns `this.ready && frame.face.valid`.
 
 ### App changes
 
@@ -900,8 +900,8 @@ Reflection on redundancy: criteria 2.1, 2.2, 2.3, 2.4 and 2.5 are combined into 
 | `nowMs` non-finite or backwards | GestureDetector, CornerSmoother, PortalController guards | Detector restarts its run and reports inactive; smoother returns the previous output; controller ignores the update. |
 | Out-of-range or non-finite CONFIG values | `resolvePortalConfig` | Clamped to range, or default when non-finite. |
 | Canvas resize while active | `ensureCanvasSize` → `Pipeline.resize` clears `lastTwos` | Targets are reallocated; the comic scene re-renders that frame before the composite reads `targets.grade`; corners use the new `frame.size`. |
-| No face tracked | `SpiderMaskPass.enabled()` false | Portal shows the comic background and figure without a mask (12.8). |
-| Mask asset missing | `SpiderMaskPass.ready` false (existing warning) | Same as no face. |
+| No face tracked | `SkullPass.enabled()` false | Portal shows the comic background and figure without a skull (12.8). |
+| Skull asset missing | `SkullPass.ready` false (existing warning) | Same as no face. |
 | Segmenter unavailable | existing `hasSegmenter` handling in the comic passes | Unchanged. |
 | Shader compile or link failure in `PortalCompositePass.init` | `Program` throws, as for every existing pass | Same failure path as the existing passes during `Pipeline.init`. |
 | WebGL context lost | existing `handleContextLost` | Unchanged; the loop stops and the existing screen shows; Hints become empty. |
@@ -952,7 +952,7 @@ Generators worth noting:
 - GestureDetector: a backwards `nowMs` update restarts and reports inactive (3.3).
 - `hintKind`: all 8 combinations of the four portal states and screen visibility (14.6).
 - `formatStats`: contains the L-pose, Frame and Portal lines, keeps FPS and timing lines, has no Gesture or Mode line (14.7).
-- Comic pass `enabled()` rules with a stub frame (12.8, 12.9): construct the passes without `init`, check `ComicBackgroundPass`, `ComicFigurePass`, `ComicGradePass` return true, and `SpiderMaskPass` returns false when not ready or when `face.valid` is false.
+- Comic pass `enabled()` rules with a stub frame (12.8, 12.9): construct the passes without `init`, check `ComicBackgroundPass`, `ComicFigurePass`, `ComicGradePass` return true, and `SkullPass` returns false when not ready or when `face.valid` is false.
 - Pipeline example: closed frames call only the feed spy, for both `backgroundEffect` values (10.7, 13.10).
 
 ### Build and repository checks (smoke)
@@ -965,7 +965,7 @@ Generators worth noting:
 ### Manual and integration checks (browser)
 
 - Performance (1.4, 1.5): on the target integrated-GPU laptop, hold the portal open with both hands for 10 s; the Debug_Overlay FPS median is ≥ 30 and `InferenceScheduler.stats.handHz` (read from the console) median is ≥ 20.
-- Visual (10.2, 10.9, 11.1, 11.6, 12.6): the comic image is only inside the frame; the border is continuous; red / cyan fringes match the comic image's fringe direction; frames that leave the canvas are clipped cleanly; the mask is cut at the portal edge when the face is partly outside.
+- Visual (10.2, 10.9, 11.1, 11.6, 12.6): the comic image is only inside the frame; the border is continuous; red / cyan fringes match the comic image's fringe direction; frames that leave the canvas are clipped cleanly; the skull is cut at the portal edge when the face is partly outside.
 - `assertBaseline` prints no warnings in DEV during open, close and resize.
 - Recorder (13.1 to 13.7): record 5 s while opening and closing the portal; one file, the portal and border are visible, no hint or UI in the video.
 - Background toggle (13.8, 13.9): press B while closed, opening, open and closing; the inside changes on the next frame; the closed view is unchanged.

@@ -24,8 +24,8 @@ export interface HandResult {
   timestampMs: number;
 }
 
-export const WASM_PATH = '/mediapipe/wasm';
-export const HAND_MODEL_PATH = '/models/hand_landmarker.task';
+export const WASM_PATH = `${import.meta.env.BASE_URL}mediapipe/wasm`;
+export const HAND_MODEL_PATH = `${import.meta.env.BASE_URL}models/hand_landmarker.task`;
 
 /** Wraps the MediaPipe HandLandmarker (GPU delegate, same-origin assets). */
 export class HandTracker {

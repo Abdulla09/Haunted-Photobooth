@@ -17,7 +17,7 @@ export interface FaceResult {
   timestampMs: number;
 }
 
-export const FACE_MODEL_PATH = '/models/face_landmarker.task';
+export const FACE_MODEL_PATH = `${import.meta.env.BASE_URL}models/face_landmarker.task`;
 
 const WANTED = new Set<string>(BLEND_NAMES);
 
